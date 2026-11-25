@@ -8,17 +8,17 @@ On a cooking station:
 
 ```powershell
 cd launcher
-.\start.ps1 station
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 station
 ```
 
 On a fridge laptop:
 
 ```powershell
 cd launcher
-.\start.ps1 fridge
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 fridge
 ```
 
-The script starts the server, waits for it, then opens the page in an Edge app window. A station uses `http://localhost:8765` and a fridge uses `http://localhost:8766`, so both can run on one laptop for testing.
+The script starts the server, waits for it, then opens the page in an Edge app window. A station uses `http://localhost:8765` and a fridge uses `http://localhost:8766`, so both can run on one laptop for testing. These commands allow scripts only in the new PowerShell process; they do not change the user's permanent execution policy.
 
 - To stop, press Ctrl+C in the console. A cooking station then closes any Fried Chicken VS Code window and deletes its folder.
 - Press Ctrl+C before you close the console. If you close it first, the server keeps running and its port stays busy. To stop every launcher server on the laptop, run:
@@ -47,7 +47,7 @@ Apply the updated icon to the shortcut, then pin it again.
 
 ## Check a new laptop
 
-Do these checks after you [set up a laptop](setup.md) and start it for the first time.
+Do these checks after you [set up a laptop](setup.md), complete its [separate sign-ins and SDK model check](setup.md#authentication), and start it for the first time.
 
 ### Cooking station
 
