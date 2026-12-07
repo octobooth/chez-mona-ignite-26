@@ -351,6 +351,7 @@ async function startLabOnce() {
 // ---------- Explore ----------
 
 function stepHtml(step, index) {
+  if (state.station.canvas && step.canvas?.hidden) return "";
   if (state.station.canvas && step.canvas) step = { ...step, ...step.canvas };
   const body = step.html
     ? `<div class="concept">${step.html}</div>`

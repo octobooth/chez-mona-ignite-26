@@ -14,8 +14,8 @@
       "start": { "type": "none" },
       "story": "In this lab, you'll learn about Copilot Fusion by asking Copilot itself to explain it. Then you'll see which models teamed up to write your answer.",
       "steps": [
-        { "text": "Open the app", "body": "In the taskbar, click the **GitHub Copilot app** icon to open it." },
-        { "text": "Start a chat", "body": "On the left, find **Sessions**. Click **+** (New) on the right.", "image": "steps/fusilli-new-chat.png", "alt": "The Sessions row in the Copilot app sidebar, with the New button on the right", "canvas": { "text": "Use this chat", "body": "Use the Copilot conversation beside this canvas.", "image": null } },
+        { "text": "Open the app", "body": "In the taskbar, click the **GitHub Copilot app** icon to open it.", "canvas": { "hidden": true } },
+        { "text": "Start a chat", "body": "On the left, find **Sessions**. Click **+** (New) on the right.", "image": "steps/fusilli-new-chat.png", "alt": "The Sessions row in the Copilot app sidebar, with the New button on the right", "canvas": { "hidden": true } },
         { "text": "Turn on Fusion", "body": "In the chat box, click the model name. Turn on **Copilot Fusion**. Under **Effort level**, select **High**.", "image": "steps/fusilli-fusion.png", "alt": "The model menu in the chat box, with Copilot Fusion turned on and High selected under Effort level" },
         { "text": "Ask about Fusion", "body": "Copy this prompt and paste it into the chat.", "prompt": "Read https://docs.github.com/en/copilot/concepts/models/copilot-fusion. What is Copilot Fusion, and what execution patterns can it use?", "prompt_type": "chat", "canvas": { "body": "Select **Send to Copilot** to ask in this conversation." } },
         { "text": "Compare two patterns", "body": "Copy this prompt and paste it into the same chat.", "prompt": "What is the difference between cascade and critique?", "prompt_type": "chat", "canvas": { "body": "Select **Send to Copilot** to ask in this conversation." } },
@@ -83,7 +83,7 @@
         {
           "text": "Open Copilot Chat",
           "body": "Find **Copilot Chat** on the right side of VS Code. If you do not see it, press **Ctrl+Alt+I**.",
-          "canvas": { "text": "Use this chat", "body": "Use the Copilot conversation beside this canvas." }
+          "canvas": { "hidden": true }
         },
         {
           "text": "Ask about the tool",

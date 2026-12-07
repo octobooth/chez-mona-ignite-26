@@ -141,20 +141,50 @@ test("failed or unattached canvas sends show errors without clipboard fallback o
 test("only catalog chat prompts use native sending; the command and standalone prompts still copy", async () => {
   for (const canvas of [false, true]) {
     const copied = [];
-    const page = await launcher(undefined, { canvas }, { copy: async (text) => copied.push(text) });
+    const sent = [];
+    const page = await launcher(undefined, { canvas }, {
+      copy: async (text) => copied.push(text),
+      send: async (body) => {
+        sent.push(JSON.parse(JSON.stringify(body)));
+        return { ok: true, json: async () => ({ messageId: "accepted" }) };
+      },
+    });
     let chatButtons = 0;
     for (const dish of content.dishes) {
       page.run(`renderIntro(${JSON.stringify(dish.id)}); renderExplore()`);
       const app = page.elements.get("app");
       chatButtons += app.querySelectorAll("button[data-send]").length;
+      for (const button of app.querySelectorAll("button[data-send]")) await button.handlers.click();
       for (const button of app.querySelectorAll("button[data-copy]")) await button.handlers.click();
       if (canvas && dish.id === "fusilli") {
-        assert.match(app.innerHTML, /Use this chat/);
+        assert.doesNotMatch(app.innerHTML, /Use this chat|Open the app|Start a chat/);
         assert.doesNotMatch(app.innerHTML, /fusilli-new-chat|paste it into/);
       }
     }
     assert.equal(chatButtons, canvas ? 4 : 0);
+    assert.deepEqual(sent, canvas ? [
+      { dish: "fusilli", index: 3 }, { dish: "fusilli", index: 4 },
+      { dish: "fried-chicken", index: 2 }, { dish: "fried-chicken", index: 3 },
+    ] : []);
     assert.deepEqual(copied, canvas ? ["uv run main.py"] : content.dishes.flatMap(d => d.steps.filter(s => s.prompt).map(s => s.prompt)));
+  }
+});
+
+test("canvas omits completed setup without empty list items or changing starter actions", async () => {
+  for (const canvas of [false, true]) {
+    const page = await launcher(undefined, { canvas });
+    for (const [dish, visible] of [
+      ["fusilli", ["Turn on Fusion", "Ask about Fusion", "Compare two patterns", "See the models"]],
+      ["fried-chicken", ["Open VS Code", "Ask about the tool", "Ask about the menu", "Optional: run the sample"]],
+    ]) {
+      page.run(`renderIntro(${JSON.stringify(dish)}); renderExplore()`);
+      const html = page.elements.get("app").innerHTML;
+      const titles = [...html.matchAll(/<div class="step-title">(.*?)<\/div>/g)].map(match => match[1]);
+      assert.deepEqual(titles, canvas ? visible : content.dishes.find(d => d.id === dish).steps.map(s => s.text));
+      assert.equal((html.match(/<li>/g) || []).length, titles.length, "each visible card occupies one numbered list item");
+      if (dish === "fried-chicken") assert.match(html, /data-step="0">Open in VS Code/);
+      if (!canvas && dish === "fusilli") assert.match(html, /steps\/fusilli-new-chat.png/);
+    }
   }
 });
 
