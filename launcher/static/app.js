@@ -351,6 +351,7 @@ async function startLabOnce() {
 // ---------- Explore ----------
 
 function stepHtml(step, index) {
+  if (state.station.canvas && step.canvas) step = { ...step, ...step.canvas };
   const body = step.html
     ? `<div class="concept">${step.html}</div>`
     : `<div class="step-title">${fmt(step.text)}</div>`;
@@ -358,8 +359,9 @@ function stepHtml(step, index) {
   const image = step.image
     ? `<img class="step-image" src="/${escapeHtml(step.image)}" alt="${escapeHtml(step.alt)}">`
     : "";
+  const send = state.station.canvas && step.prompt_type === "chat";
   const prompt = step.prompt
-    ? `<div class="step-prompt"><code>${escapeHtml(step.prompt)}</code><button data-copy="${index}">Copy</button></div>`
+    ? `<div class="step-prompt"><code>${escapeHtml(step.prompt)}</code><button ${send ? "data-send" : "data-copy"}="${index}">${send ? "Send to Copilot" : "Copy"}</button></div>${send ? `<p class="small status-error" role="status" id="send-msg-${index}" hidden></p>` : ""}`
     : "";
   const details = step.details
     ? `<ul class="step-details">${step.details.map((d) => `<li>${fmt(d)}</li>`).join("")}</ul>`
@@ -391,7 +393,37 @@ function renderExplore() {
   app.querySelectorAll("button[data-copy]").forEach((button) => {
     button.addEventListener("click", () => copyPrompt(dish.steps[Number(button.dataset.copy)].prompt, button));
   });
+  app.querySelectorAll("button[data-send]").forEach((button) => {
+    button.addEventListener("click", () => sendPrompt(dish.id, Number(button.dataset.send), button));
+  });
   on("ready", () => renderQuiz(0));
+}
+
+async function sendPrompt(dish, index, button) {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Sending…";
+  const message = document.getElementById(`send-msg-${index}`);
+  message.hidden = true;
+  try {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("copilot");
+    if (!token) throw new Error("Reopen this lab in its native Copilot canvas.");
+    const response = await fetch("/api/copilot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ dish, index }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Copilot did not accept the prompt.");
+    if (!result.messageId) throw new Error("Copilot did not confirm acceptance. Check the conversation before trying again.");
+    button.textContent = "Sent";
+  } catch (error) {
+    button.textContent = "Send to Copilot";
+    message.textContent = error.message;
+    message.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function copyPrompt(text, button) {

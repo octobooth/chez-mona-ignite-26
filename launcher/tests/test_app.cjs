@@ -8,7 +8,7 @@ const source = readFileSync(join(__dirname, "..", "static", "app.js"), "utf8");
 const content = JSON.parse(readFileSync(join(__dirname, "..", "content", "labs.json"), "utf8"));
 const settle = () => new Promise(setImmediate);
 
-async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), settings = {}) {
+async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), settings = {}, options = {}) {
   const elements = new Map();
   function element() {
     return {
@@ -18,16 +18,18 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), se
       handlers: {},
       addEventListener(type, handler) { this.handlers[type] = handler; },
       querySelectorAll(selector) {
-        if (selector !== ".menu-item") return [];
-        if (this.menuHTML !== this.innerHTML) {
-          this.menuHTML = this.innerHTML;
-          this.menuButtons = [...this.innerHTML.matchAll(/data-dish="([^"]+)"/g)].map((match) => {
+        const attribute = { ".menu-item": "dish", "button[data-copy]": "copy", "button[data-send]": "send" }[selector];
+        if (!attribute) return [];
+        this.buttons ||= new Map();
+        if (this.buttons.get(attribute)?.html !== this.innerHTML) {
+          const buttons = [...this.innerHTML.matchAll(new RegExp(`data-${attribute}="([^"]+)"`, "g"))].map((match) => {
             const button = element();
-            button.dataset.dish = match[1];
+            button.dataset[attribute] = match[1];
             return button;
           });
+          this.buttons.set(attribute, { html: this.innerHTML, buttons });
         }
-        return this.menuButtons;
+        return this.buttons.get(attribute).buttons;
       },
       play: async () => {},
     };
@@ -41,10 +43,12 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), se
       },
       createElement: element,
     },
-    window: { addEventListener() {}, scrollTo() {} },
-    navigator: { mediaDevices: { getUserMedia } },
-    fetch: async (path) => {
+    window: { addEventListener() {}, scrollTo() {}, location: { hash: options.hash ?? "#copilot=test" } },
+    URLSearchParams,
+    navigator: { mediaDevices: { getUserMedia }, clipboard: { writeText: options.copy } },
+    fetch: async (path, request) => {
       requests.push(path);
+      if (path === "/api/copilot") return options.send(JSON.parse(request.body), request.headers);
       return {
         ok: true,
         json: async () => path === "/api/labs"
@@ -83,6 +87,75 @@ test("canvas starts and resets at the original chooser without requesting a came
   await page.run("endLab()");
   assert.equal(page.run("state.screen"), "menu");
   assert.equal(requests, 0);
+});
+
+test("canvas chat buttons await acceptance, suppress duplicate taps, and retain quiz entry", async () => {
+  let accept;
+  const sent = [];
+  const page = await launcher(undefined, { canvas: true }, {
+    send: (body, headers) => {
+      sent.push({ body, headers });
+      return new Promise((resolve) => { accept = resolve; });
+    },
+  });
+  page.run("renderIntro('fusilli'); renderExplore()");
+  const button = page.elements.get("app").querySelectorAll("button[data-send]")[1];
+  const pending = button.handlers.click();
+  await button.handlers.click();
+  assert.equal(sent.length, 1);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, "Sending…");
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[0].body)), { dish: "fusilli", index: 4 });
+  assert.equal(sent[0].headers.Authorization, "Bearer test");
+  assert.equal(page.run("state.screen"), "explore");
+  accept({ ok: true, json: async () => ({ messageId: "accepted-message" }) });
+  await pending;
+  assert.equal(button.textContent, "Sent");
+  assert.equal(button.disabled, false);
+  assert.equal(page.run("state.screen"), "explore");
+  page.click("ready");
+  assert.equal(page.run("state.screen"), "quiz");
+  assert.equal(page.run("state.question"), 0);
+});
+
+test("failed or unattached canvas sends show errors without clipboard fallback or advancement", async () => {
+  for (const hash of ["", "#copilot=test"]) {
+    let copies = 0;
+    const page = await launcher(undefined, { canvas: true }, {
+      hash, copy: () => { copies++; },
+      send: async () => ({ ok: false, json: async () => ({ error: "Connection lost; check the conversation." }) }),
+    });
+    page.run("renderIntro('fusilli'); renderExplore()");
+    const button = page.elements.get("app").querySelectorAll("button[data-send]")[0];
+    await button.handlers.click();
+    assert.equal(button.textContent, "Send to Copilot");
+    assert.equal(button.disabled, false);
+    const error = page.elements.get("send-msg-3");
+    assert.equal(error.hidden, false);
+    assert.match(error.textContent, hash ? /Connection lost/ : /native Copilot canvas/);
+    assert.equal(page.run("state.screen"), "explore");
+    assert.equal(copies, 0);
+  }
+});
+
+test("only catalog chat prompts use native sending; the command and standalone prompts still copy", async () => {
+  for (const canvas of [false, true]) {
+    const copied = [];
+    const page = await launcher(undefined, { canvas }, { copy: async (text) => copied.push(text) });
+    let chatButtons = 0;
+    for (const dish of content.dishes) {
+      page.run(`renderIntro(${JSON.stringify(dish.id)}); renderExplore()`);
+      const app = page.elements.get("app");
+      chatButtons += app.querySelectorAll("button[data-send]").length;
+      for (const button of app.querySelectorAll("button[data-copy]")) await button.handlers.click();
+      if (canvas && dish.id === "fusilli") {
+        assert.match(app.innerHTML, /Use this chat/);
+        assert.doesNotMatch(app.innerHTML, /fusilli-new-chat|paste it into/);
+      }
+    }
+    assert.equal(chatButtons, canvas ? 4 : 0);
+    assert.deepEqual(copied, canvas ? ["uv run main.py"] : content.dishes.flatMap(d => d.steps.filter(s => s.prompt).map(s => s.prompt)));
+  }
 });
 
 test("visible picker lists every lab and opens the same intro as scanning", async () => {

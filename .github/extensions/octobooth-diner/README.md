@@ -16,6 +16,10 @@ The canvas uses direct dish selection only. It has no scanner, camera request, Q
 
 The standalone website retains its scan-first default, fridge tickets, and receipt QR codes.
 
+## Copilot prompts
+
+The four chat prompts in Fusion and Fried Chicken have **Send to Copilot** controls. Each sends the displayed catalog prompt to the conversation that opened this canvas. **Sent** means Copilot accepted the message; replies appear in that conversation. A failed send stays on the current lab step and displays an error. The optional `uv run main.py` sample remains a separate terminal command with a copy control. The standalone website keeps its original clipboard behavior.
+
 ## Original prerequisites
 
 The Fried Chicken lab uses the original **Open in VS Code** action and requires VS Code. Optional sample execution still requires the SDK sample's dependencies and authentication; opening the canvas does not run it. Linked GitHub examples may require access or sign-in. USB receipt printing requires the supported booth hardware; printer errors remain visible, and **Next guest** still works. See the [booth guide](../../../launcher/docs/run-booth.md).

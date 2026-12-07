@@ -15,10 +15,10 @@
       "story": "In this lab, you'll learn about Copilot Fusion by asking Copilot itself to explain it. Then you'll see which models teamed up to write your answer.",
       "steps": [
         { "text": "Open the app", "body": "In the taskbar, click the **GitHub Copilot app** icon to open it." },
-        { "text": "Start a chat", "body": "On the left, find **Sessions**. Click **+** (New) on the right.", "image": "steps/fusilli-new-chat.png", "alt": "The Sessions row in the Copilot app sidebar, with the New button on the right" },
+        { "text": "Start a chat", "body": "On the left, find **Sessions**. Click **+** (New) on the right.", "image": "steps/fusilli-new-chat.png", "alt": "The Sessions row in the Copilot app sidebar, with the New button on the right", "canvas": { "text": "Use this chat", "body": "Use the Copilot conversation beside this canvas.", "image": null } },
         { "text": "Turn on Fusion", "body": "In the chat box, click the model name. Turn on **Copilot Fusion**. Under **Effort level**, select **High**.", "image": "steps/fusilli-fusion.png", "alt": "The model menu in the chat box, with Copilot Fusion turned on and High selected under Effort level" },
-        { "text": "Ask about Fusion", "body": "Copy this prompt and paste it into the chat.", "prompt": "Read https://docs.github.com/en/copilot/concepts/models/copilot-fusion. What is Copilot Fusion, and what execution patterns can it use?" },
-        { "text": "Compare two patterns", "body": "Copy this prompt and paste it into the same chat.", "prompt": "What is the difference between cascade and critique?" },
+        { "text": "Ask about Fusion", "body": "Copy this prompt and paste it into the chat.", "prompt": "Read https://docs.github.com/en/copilot/concepts/models/copilot-fusion. What is Copilot Fusion, and what execution patterns can it use?", "prompt_type": "chat", "canvas": { "body": "Select **Send to Copilot** to ask in this conversation." } },
+        { "text": "Compare two patterns", "body": "Copy this prompt and paste it into the same chat.", "prompt": "What is the difference between cascade and critique?", "prompt_type": "chat", "canvas": { "body": "Select **Send to Copilot** to ask in this conversation." } },
         { "text": "See the models", "body": "Below the reply, find **Copilot Fusion** and the name of the model that answered. Then return here and click **I'm ready for the quiz**.", "image": "steps/fusilli-models.png", "alt": "The label below a reply in the Copilot app that reads Copilot Fusion, GPT-6.1 Terra" }
       ],
       "quiz": [
@@ -82,22 +82,28 @@
         },
         {
           "text": "Open Copilot Chat",
-          "body": "Find **Copilot Chat** on the right side of VS Code. If you do not see it, press **Ctrl+Alt+I**."
+          "body": "Find **Copilot Chat** on the right side of VS Code. If you do not see it, press **Ctrl+Alt+I**.",
+          "canvas": { "text": "Use this chat", "body": "Use the Copilot conversation beside this canvas." }
         },
         {
           "text": "Ask about the tool",
           "body": "Copy this question and paste it into the chat. Then find `get_menu` in `main.py`.",
-          "prompt": "What does define_tool do?"
+          "prompt": "What does define_tool do?",
+          "prompt_type": "chat",
+          "canvas": { "body": "Select **Send to Copilot**. Then find `get_menu` in `main.py`." }
         },
         {
           "text": "Ask about the menu",
           "body": "Copy this question and paste it into the chat. Then find `main` in `main.py`.",
-          "prompt": "How does the agent get the menu?"
+          "prompt": "How does the agent get the menu?",
+          "prompt_type": "chat",
+          "canvas": { "body": "Select **Send to Copilot**. Then find `main` in `main.py`." }
         },
         {
           "text": "Optional: run the sample",
           "body": "In VS Code, open a terminal. Paste this command and press Enter.",
-          "prompt": "uv run main.py"
+          "prompt": "uv run main.py",
+          "prompt_type": "command"
         }
       ],
       "quiz": [
@@ -264,7 +270,7 @@
           "action": {
             "type": "open_url",
             "label": "Open pull request",
-            "url": "https://github.com/madebygps/chez-mona-dip/pull/2"
+            "url": "https://github.com/octobooth/chez-mona-dip/pull/2"
           }
         },
         {
