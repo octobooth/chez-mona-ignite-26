@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [{
+    "id": "octobooth-diner",
+    "displayName": "Octobooth diner",
+    "description": "The original Chez Mona launcher with four labs and direct dish selection.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "station": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}$"},
+        "python": {"type": "string", "minLength": 1, "description": "Existing Python interpreter with the launcher dependencies installed."}
+      },
+      "additionalProperties": false
+    }
+  }]
+}

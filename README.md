@@ -1,8 +1,10 @@
-# Chez Mona, Microsoft Ignite 2026
+# Octobooth diner
 
-Private booth repository for the Chez Mona labs.
+The original Chez Mona app, available as a native Copilot canvas with its four recipes and direct dish selection, without QR codes. See [running the canvas](.github/extensions/octobooth-diner/README.md).
 
-## Tasks
+This public repository is an independent copy of [madebygps/chez-mona-ignite-26](https://github.com/madebygps/chez-mona-ignite-26). Chez Mona's original launcher, SDK starter, assets, attribution, and bundled licenses remain in their existing locations.
+
+## Chez Mona launcher
 
 | I want to | Read |
 |---|---|
@@ -15,5 +17,6 @@ Private booth repository for the Chez Mona labs.
 
 | Path | Contents |
 |---|---|
+| [`.github/extensions/octobooth-diner/`](.github/extensions/octobooth-diner/) | Thin native canvas wrapper for the original launcher |
 | [`launcher/`](launcher/) | The app for the cooking stations and the fridge kiosks |
 | [`copilot-sdk/`](copilot-sdk/) | Microsoft Copilot SDK starter for the Fried Chicken lab. The launcher copies it for each guest. |

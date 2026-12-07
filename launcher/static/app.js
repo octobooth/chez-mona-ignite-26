@@ -125,7 +125,7 @@ on("idle-keep", () => idle.dismiss());
   window.addEventListener(type, () => idle.reset(), { passive: true })
 );
 
-// Ends whatever the guest started and goes back to Scan. Repeated taps while
+// Ends whatever the guest started and goes back to the entry screen. Repeated taps while
 // cleanup is running (it can take a few seconds for VS Code) share one request.
 let ending = null;
 function endLab() {
@@ -137,7 +137,9 @@ function endLab() {
         console.warn("Cleanup failed:", error);
       }
       ending = null;
-      renderScan();
+      state.dish = null;
+      if (state.station.canvas) renderMenu();
+      else renderScan();
     })();
   }
   return ending;
@@ -157,6 +159,7 @@ const scanner = {
   // Each start or stop bumps the generation, so a start that is still waiting
   // for the camera gives up instead of leaving a second stream running.
   async start(video, message) {
+    if (state.station.canvas) return;
     const generation = ++this.generation;
     this.video = video;
     let stream;
@@ -208,6 +211,7 @@ const scanner = {
   },
 
   found(raw) {
+    if (state.station.canvas) return;
     const code = raw.trim().toLowerCase().replace(/[\s_]+/g, "-");
     const now = Date.now();
     if (code === this.lastCode && now - this.lastAt < SCAN_COOLDOWN_MS) return;
@@ -224,6 +228,7 @@ const scanner = {
 };
 
 function renderScan() {
+  if (!qrEnabled()) return renderMenu();
   scanner.stop();
   state.dish = null;
   // Keep the last ticket from restarting a lab right after "Next guest".
@@ -260,9 +265,9 @@ function renderMenu() {
             <span class="menu-learn">${fmt(d.pitch)}</span>
           </button>`).join("")}
       </div>
-      <div class="row">
+      ${qrEnabled() ? `<div class="row">
         <button id="back-to-scan">Scan a ticket instead</button>
-      </div>
+      </div>` : ""}
     </section>`);
   app.querySelectorAll(".menu-item").forEach((b) =>
     b.addEventListener("click", () => renderIntro(b.dataset.dish))
@@ -335,7 +340,7 @@ async function startLabOnce() {
         <pre class="detail">${escapeHtml(error.message)}</pre>
         <div class="row" style="justify-content:center">
           <button class="primary" id="retry">Try again</button>
-          <button id="back">Back to scan</button>
+          <button id="back">${state.station.canvas ? "Back to menu" : "Back to scan"}</button>
         </div>
       </section>`);
     on("retry", startLab);
@@ -346,6 +351,8 @@ async function startLabOnce() {
 // ---------- Explore ----------
 
 function stepHtml(step, index) {
+  if (state.station.canvas && step.canvas?.hidden) return "";
+  if (state.station.canvas && step.canvas) step = { ...step, ...step.canvas };
   const body = step.html
     ? `<div class="concept">${step.html}</div>`
     : `<div class="step-title">${fmt(step.text)}</div>`;
@@ -353,8 +360,9 @@ function stepHtml(step, index) {
   const image = step.image
     ? `<img class="step-image" src="/${escapeHtml(step.image)}" alt="${escapeHtml(step.alt)}">`
     : "";
+  const send = state.station.canvas && step.prompt_type === "chat";
   const prompt = step.prompt
-    ? `<div class="step-prompt"><code>${escapeHtml(step.prompt)}</code><button data-copy="${index}">Copy</button></div>`
+    ? `<div class="step-prompt"><code>${escapeHtml(step.prompt)}</code><button ${send ? "data-send" : "data-copy"}="${index}">${send ? "Send to Copilot" : "Copy"}</button></div>${send ? `<p class="small status-error" role="status" id="send-msg-${index}" hidden></p>` : ""}`
     : "";
   const details = step.details
     ? `<ul class="step-details">${step.details.map((d) => `<li>${fmt(d)}</li>`).join("")}</ul>`
@@ -386,7 +394,37 @@ function renderExplore() {
   app.querySelectorAll("button[data-copy]").forEach((button) => {
     button.addEventListener("click", () => copyPrompt(dish.steps[Number(button.dataset.copy)].prompt, button));
   });
+  app.querySelectorAll("button[data-send]").forEach((button) => {
+    button.addEventListener("click", () => sendPrompt(dish.id, Number(button.dataset.send), button));
+  });
   on("ready", () => renderQuiz(0));
+}
+
+async function sendPrompt(dish, index, button) {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Sending…";
+  const message = document.getElementById(`send-msg-${index}`);
+  message.hidden = true;
+  try {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("copilot");
+    if (!token) throw new Error("Reopen this lab in its native Copilot canvas.");
+    const response = await fetch("/api/copilot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ dish, index }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Copilot did not accept the prompt.");
+    if (!result.messageId) throw new Error("Copilot did not confirm acceptance. Check the conversation before trying again.");
+    button.textContent = "Sent";
+  } catch (error) {
+    button.textContent = "Send to Copilot";
+    message.textContent = error.message;
+    message.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function copyPrompt(text, button) {
@@ -455,16 +493,16 @@ function renderQuiz(index) {
 
 // ---------- Print ----------
 
-// The receipt slides out of a printer slot once the job is sent, then the
-// rank stamp lands on it. The image is the same check the printer received.
+// Both modes use the same receipt image and rank stamp.
 async function renderPrint() {
   const dish = state.dish;
+  const screenOnly = state.station.canvas;
   show("print", `
-    <section class="card receipt-screen">
+    <section class="card receipt-screen${screenOnly ? " canvas-receipt" : ""}">
       <div class="slot"><div class="feed" id="feed"></div></div>
       <div>
         <p class="eyebrow">Thanks for cooking with us</p>
-        <h2 id="print-title">Printing your receipt…</h2>
+        <h2 id="print-title">${screenOnly ? "Preparing your receipt…" : "Printing your receipt…"}</h2>
         <div id="print-body"></div>
       </div>
     </section>`);
@@ -472,29 +510,30 @@ async function renderPrint() {
   const body = document.getElementById("print-body");
   try {
     const result = await api("/api/print", { dish: dish.id, hints: state.hints });
+    if (screenOnly && !result.image) throw new Error("The receipt image was not generated.");
     document.getElementById("feed").innerHTML = `
       <div class="paper">
         ${result.image ? `<img src="${result.image}" alt="Your receipt for ${escapeHtml(dish.dish)}">` : ""}
         <p class="stamp">You earned<strong>${rank(state.hints || [])}</strong></p>
       </div>`;
     title.className = "status-ok";
-    title.textContent = "Your receipt is on its way";
+    title.textContent = screenOnly ? "Your receipt" : "Your receipt is on its way";
     body.innerHTML = `
-      <p class="lede">Pick it up from the printer.</p>
+      ${screenOnly ? "" : '<p class="lede">Pick it up from the printer.</p>'}
       <div class="row"><button class="primary" id="next">Next guest</button></div>`;
     on("next", endLab);
   } catch (error) {
     title.className = "status-error";
-    title.textContent = "The receipt did not print";
+    title.textContent = screenOnly ? "The receipt could not be displayed" : "The receipt did not print";
     body.innerHTML = `
       <p class="lede">Please ask a chef. You still finished the lab!</p>
       <pre class="detail">${escapeHtml(error.message)}</pre>
       <div class="row">
         <button class="primary" id="next">Next guest</button>
-        <button id="again">Staff: print again</button>
+        ${screenOnly ? "" : '<button id="again">Staff: print again</button>'}
       </div>`;
     on("next", endLab);
-    on("again", renderPrint);
+    if (!screenOnly) on("again", renderPrint);
   }
 }
 
@@ -558,8 +597,10 @@ const staff = {
       })
     );
     const line = document.getElementById("staff-printer");
+    line.hidden = Boolean(state.station.canvas);
     line.textContent = "Checking printer…";
     this.showStats();
+    if (state.station.canvas) return;
     try {
       const p = await api("/api/printer");
       line.textContent = p.error ? p.error : `${p.printer}: ${p.problems.length ? p.problems.join(", ") : "ready"}.`;
@@ -611,11 +652,18 @@ window.addEventListener("keydown", (event) => {
 
 // ---------- boot ----------
 
+function qrEnabled() {
+  return !state.station.canvas;
+}
+
 (async () => {
   try {
     const data = await api("/api/labs");
     data.dishes.forEach((d) => (state.dishes[d.id] = d));
     state.station = data.station;
+    if (state.station.canvas) {
+      document.getElementById("staff-scan").textContent = "Back to menu";
+    }
     await endLab();
   } catch (error) {
     app.innerHTML = `<h2 class="status-error">The launcher could not load</h2><pre class="detail">${escapeHtml(error.message)}</pre>`;

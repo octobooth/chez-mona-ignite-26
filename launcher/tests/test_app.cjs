@@ -8,7 +8,7 @@ const source = readFileSync(join(__dirname, "..", "static", "app.js"), "utf8");
 const content = JSON.parse(readFileSync(join(__dirname, "..", "content", "labs.json"), "utf8"));
 const settle = () => new Promise(setImmediate);
 
-async function launcher(getUserMedia = async () => ({ getTracks: () => [] })) {
+async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), settings = {}, options = {}) {
   const elements = new Map();
   function element() {
     return {
@@ -18,16 +18,18 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] })) {
       handlers: {},
       addEventListener(type, handler) { this.handlers[type] = handler; },
       querySelectorAll(selector) {
-        if (selector !== ".menu-item") return [];
-        if (this.menuHTML !== this.innerHTML) {
-          this.menuHTML = this.innerHTML;
-          this.menuButtons = [...this.innerHTML.matchAll(/data-dish="([^"]+)"/g)].map((match) => {
+        const attribute = { ".menu-item": "dish", "button[data-copy]": "copy", "button[data-send]": "send" }[selector];
+        if (!attribute) return [];
+        this.buttons ||= new Map();
+        if (this.buttons.get(attribute)?.html !== this.innerHTML) {
+          const buttons = [...this.innerHTML.matchAll(new RegExp(`data-${attribute}="([^"]+)"`, "g"))].map((match) => {
             const button = element();
-            button.dataset.dish = match[1];
+            button.dataset[attribute] = match[1];
             return button;
           });
+          this.buttons.set(attribute, { html: this.innerHTML, buttons });
         }
-        return this.menuButtons;
+        return this.buttons.get(attribute).buttons;
       },
       play: async () => {},
     };
@@ -41,14 +43,17 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] })) {
       },
       createElement: element,
     },
-    window: { addEventListener() {}, scrollTo() {} },
-    navigator: { mediaDevices: { getUserMedia } },
-    fetch: async (path) => {
+    window: { addEventListener() {}, scrollTo() {}, location: { hash: options.hash ?? "#copilot=test" } },
+    URLSearchParams,
+    navigator: { mediaDevices: { getUserMedia }, clipboard: { writeText: options.copy } },
+    fetch: async (path, request) => {
       requests.push(path);
+      if (path === "/api/copilot") return options.send(JSON.parse(request.body), request.headers);
+      if (path === "/api/print" && options.receipt) return options.receipt();
       return {
         ok: true,
         json: async () => path === "/api/labs"
-          ? { dishes: content.dishes, station: { idle_seconds: { default: 120, explore: 600, prompt: 30 } } }
+          ? { dishes: content.dishes, station: { idle_seconds: { default: 120, explore: 600, prompt: 30 }, ...settings } }
           : {},
       };
     },
@@ -67,6 +72,122 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] })) {
     click: (id) => elements.get(id).handlers.click(),
   };
 }
+
+test("canvas starts and resets at the original chooser without requesting a camera", async () => {
+  let requests = 0;
+  const page = await launcher(async () => { requests++; return { getTracks: () => [] }; },
+    { canvas: true, qr_enabled: true });
+  assert.equal(page.run("state.screen"), "menu");
+  assert.equal(page.elements.get("app").querySelectorAll(".menu-item").length, 4);
+  assert.doesNotMatch(page.elements.get("app").innerHTML, /back-to-scan/);
+  page.run("renderScan()");
+  await page.run("scanner.start({}, {})");
+  page.run("scanner.found('fusilli')");
+  assert.equal(page.run("state.screen"), "menu");
+  page.run("renderIntro('fusilli')");
+  await page.run("endLab()");
+  assert.equal(page.run("state.screen"), "menu");
+  assert.equal(requests, 0);
+});
+
+test("canvas chat buttons await acceptance, suppress duplicate taps, and retain quiz entry", async () => {
+  let accept;
+  const sent = [];
+  const page = await launcher(undefined, { canvas: true }, {
+    send: (body, headers) => {
+      sent.push({ body, headers });
+      return new Promise((resolve) => { accept = resolve; });
+    },
+  });
+  page.run("renderIntro('fusilli'); renderExplore()");
+  const button = page.elements.get("app").querySelectorAll("button[data-send]")[1];
+  const pending = button.handlers.click();
+  await button.handlers.click();
+  assert.equal(sent.length, 1);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, "Sending…");
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[0].body)), { dish: "fusilli", index: 4 });
+  assert.equal(sent[0].headers.Authorization, "Bearer test");
+  assert.equal(page.run("state.screen"), "explore");
+  accept({ ok: true, json: async () => ({ messageId: "accepted-message" }) });
+  await pending;
+  assert.equal(button.textContent, "Sent");
+  assert.equal(button.disabled, false);
+  assert.equal(page.run("state.screen"), "explore");
+  page.click("ready");
+  assert.equal(page.run("state.screen"), "quiz");
+  assert.equal(page.run("state.question"), 0);
+});
+
+test("failed or unattached canvas sends show errors without clipboard fallback or advancement", async () => {
+  for (const hash of ["", "#copilot=test"]) {
+    let copies = 0;
+    const page = await launcher(undefined, { canvas: true }, {
+      hash, copy: () => { copies++; },
+      send: async () => ({ ok: false, json: async () => ({ error: "Connection lost; check the conversation." }) }),
+    });
+    page.run("renderIntro('fusilli'); renderExplore()");
+    const button = page.elements.get("app").querySelectorAll("button[data-send]")[0];
+    await button.handlers.click();
+    assert.equal(button.textContent, "Send to Copilot");
+    assert.equal(button.disabled, false);
+    const error = page.elements.get("send-msg-3");
+    assert.equal(error.hidden, false);
+    assert.match(error.textContent, hash ? /Connection lost/ : /native Copilot canvas/);
+    assert.equal(page.run("state.screen"), "explore");
+    assert.equal(copies, 0);
+  }
+});
+
+test("only catalog chat prompts use native sending; the command and standalone prompts still copy", async () => {
+  for (const canvas of [false, true]) {
+    const copied = [];
+    const sent = [];
+    const page = await launcher(undefined, { canvas }, {
+      copy: async (text) => copied.push(text),
+      send: async (body) => {
+        sent.push(JSON.parse(JSON.stringify(body)));
+        return { ok: true, json: async () => ({ messageId: "accepted" }) };
+      },
+    });
+    let chatButtons = 0;
+    for (const dish of content.dishes) {
+      page.run(`renderIntro(${JSON.stringify(dish.id)}); renderExplore()`);
+      const app = page.elements.get("app");
+      chatButtons += app.querySelectorAll("button[data-send]").length;
+      for (const button of app.querySelectorAll("button[data-send]")) await button.handlers.click();
+      for (const button of app.querySelectorAll("button[data-copy]")) await button.handlers.click();
+      if (canvas && dish.id === "fusilli") {
+        assert.doesNotMatch(app.innerHTML, /Use this chat|Open the app|Start a chat/);
+        assert.doesNotMatch(app.innerHTML, /fusilli-new-chat|paste it into/);
+      }
+    }
+    assert.equal(chatButtons, canvas ? 4 : 0);
+    assert.deepEqual(sent, canvas ? [
+      { dish: "fusilli", index: 3 }, { dish: "fusilli", index: 4 },
+      { dish: "fried-chicken", index: 2 }, { dish: "fried-chicken", index: 3 },
+    ] : []);
+    assert.deepEqual(copied, canvas ? ["uv run main.py"] : content.dishes.flatMap(d => d.steps.filter(s => s.prompt).map(s => s.prompt)));
+  }
+});
+
+test("canvas omits completed setup without empty list items or changing starter actions", async () => {
+  for (const canvas of [false, true]) {
+    const page = await launcher(undefined, { canvas });
+    for (const [dish, visible] of [
+      ["fusilli", ["Turn on Fusion", "Ask about Fusion", "Compare two patterns", "See the models"]],
+      ["fried-chicken", ["Open VS Code", "Ask about the tool", "Ask about the menu", "Optional: run the sample"]],
+    ]) {
+      page.run(`renderIntro(${JSON.stringify(dish)}); renderExplore()`);
+      const html = page.elements.get("app").innerHTML;
+      const titles = [...html.matchAll(/<div class="step-title">(.*?)<\/div>/g)].map(match => match[1]);
+      assert.deepEqual(titles, canvas ? visible : content.dishes.find(d => d.id === dish).steps.map(s => s.text));
+      assert.equal((html.match(/<li>/g) || []).length, titles.length, "each visible card occupies one numbered list item");
+      if (dish === "fried-chicken") assert.match(html, /data-step="0">Open in VS Code/);
+      if (!canvas && dish === "fusilli") assert.match(html, /steps\/fusilli-new-chat.png/);
+    }
+  }
+});
 
 test("visible picker lists every lab and opens the same intro as scanning", async () => {
   const page = await launcher();
@@ -172,4 +293,39 @@ test("receipt screen shows the printed check with the rank stamp", async () => {
   assert.match(page.elements.get("feed").innerHTML, /You earned<strong>Head chef<\/strong>/);
   assert.equal(page.elements.get("print-title").textContent, "Your receipt is on its way");
   assert.match(page.elements.get("print-body").innerHTML, /id="next">Next guest/);
+});
+
+test("canvas displays its receipt and rank without printer copy and resets for the next guest", async () => {
+  const image = "data:image/png;base64,receipt";
+  const page = await launcher(undefined, { canvas: true }, {
+    receipt: async () => ({ ok: true, json: async () => ({ status: "rendered", image }) }),
+  });
+  page.run("state.dish = state.dishes.fusilli; state.hints = [0, 1, 0]; renderWrap()");
+  page.click("chore-0");
+  await page.click("next");
+  assert.equal(page.elements.get("print-title").textContent, "Your receipt");
+  assert.match(page.elements.get("feed").innerHTML, /src="data:image\/png;base64,receipt"/);
+  assert.match(page.elements.get("feed").innerHTML, /Sous chef/);
+  assert.doesNotMatch(page.elements.get("print-body").innerHTML, /printer|print again|on its way/);
+  assert.equal(page.requests.filter(path => path === "/api/complete").length, 1);
+  assert.equal(page.requests.filter(path => path === "/api/print").length, 1);
+  assert.ok(!page.requests.includes("/api/printer"));
+  await page.click("next");
+  assert.equal(page.run("state.screen"), "menu");
+});
+
+test("canvas receipt errors stay truthful without offering a printer retry", async () => {
+  for (const result of [
+    { ok: false, json: async () => ({ error: "Cannot render receipt." }) },
+    { ok: true, json: async () => ({ status: "rendered" }) },
+  ]) {
+    const page = await launcher(undefined, { canvas: true }, { receipt: async () => result });
+    await page.run("state.dish = state.dishes.fusilli; state.hints = [0, 0, 0]; renderPrint()");
+    assert.equal(page.elements.get("print-title").textContent, "The receipt could not be displayed");
+    const body = page.elements.get("print-body").innerHTML;
+    assert.match(body, /Cannot render receipt|image was not generated/);
+    assert.doesNotMatch(body, /printer|print again/);
+    await page.click("next");
+    assert.equal(page.run("state.screen"), "menu");
+  }
 });

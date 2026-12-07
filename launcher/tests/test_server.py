@@ -1,4 +1,5 @@
 import contextlib
+import base64
 import http.client
 import io
 import json
@@ -12,9 +13,9 @@ from unittest import mock
 
 from PIL import Image
 
-from chez_mona import printer, stats
+from chez_mona import printer, receipt, stats
 from chez_mona.config import StationConfig
-from chez_mona.server import Launcher, make_server, parse_args
+from chez_mona.server import STATIC_DIR, Launcher, make_server, parse_args
 
 
 class FakeSessions:
@@ -35,6 +36,10 @@ class FakeSessions:
 
     def sweep(self):
         return []
+
+class CanvasConfig(StationConfig):
+    def public(self):
+        return {**super().public(), "canvas": True}
 
 
 class ServerTest(unittest.TestCase):
@@ -97,6 +102,53 @@ class ServerTest(unittest.TestCase):
                 (64, 64), (96, 96), (128, 128), (256, 256),
             } <= icon.ico.sizes())
 
+    def test_static_assets_match_checkout(self):
+        javascript_types = (
+            "text/javascript; charset=utf-8",
+            "application/javascript; charset=utf-8",
+        )
+        assets = {
+            "app.css": ("text/css; charset=utf-8",),
+            "app.js": javascript_types,
+            "fridge.js": javascript_types,
+            "vendor/jsQR.js": javascript_types,
+            "steps/fusilli-fusion.png": ("image/png",),
+            "mona-chef.svg": ("image/svg+xml",),
+            "fonts/MonaSansVF.woff2": ("font/woff2",),
+            "fonts/MonaSansMonoVF.woff2": ("font/woff2",),
+            "fonts/OFL.txt": ("text/plain; charset=utf-8",),
+            "vendor/jsQR.LICENSE": ("application/octet-stream",),
+        }
+        for path, content_types in assets.items():
+            with self.subTest(path=path):
+                status, content_type, data = self.request("GET", f"/{path}")
+                self.assertEqual(status, 200)
+                self.assertIn(content_type, content_types)
+                self.assertEqual(data, (STATIC_DIR / path).read_bytes())
+
+    def test_response_headers(self):
+        for path, content_type in (
+            ("/app.css", "text/css; charset=utf-8"),
+            ("/api/labs", "application/json"),
+        ):
+            with self.subTest(path=path):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+                try:
+                    conn.request("GET", path)
+                    response = conn.getresponse()
+                    data = response.read()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get_all("Content-Type"), [content_type])
+                    self.assertEqual(response.headers.get_all("Content-Length"), [str(len(data))])
+                    self.assertEqual(response.headers.get_all("Cache-Control"), ["no-store"])
+                finally:
+                    conn.close()
+
+    def test_missing_asset_returns_json_not_found(self):
+        status, content_type, data = self.request("GET", "/steps/missing-guide.png")
+        self.assertEqual((status, content_type), (404, "application/json"))
+        self.assertEqual(json.loads(data), {"error": "Not found"})
+
     def test_rejects_other_hosts_and_traversal(self):
         self.assertEqual(self.request("GET", "/api/labs", headers={"Host": "evil.example"})[0], 403)
         self.assertEqual(self.request("GET", "/../chez_mona/server.py")[0], 404)
@@ -120,6 +172,56 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/print", {"dish": "fusilli", "hints": [0, 2, 1]})[0], 200)
         for hints in ([0, 0], [0, -1, 0], [0, 9, 0], [0, "1", 0], [True, 0, 0], "0,0,0"):
             self.assertEqual(self.request("POST", "/api/print", {"dish": "fusilli", "hints": hints})[0], 400, hints)
+
+    def test_prints_and_previews_a_receipt_without_qr(self):
+        with tempfile.TemporaryDirectory() as folder:
+            launcher = Launcher(StationConfig(), sessions=FakeSessions(), stats_path=Path(folder) / "events.jsonl")
+            for dish in launcher.content["dishes"]:
+                dish["receipt"].pop("qr")
+            with mock.patch.object(receipt, "qr_image", side_effect=AssertionError("Unexpected QR")), \
+                    mock.patch.object(printer, "submit_usb") as submit:
+                result = launcher.print_receipt("fusilli", [0, 0, 0])
+            self.assertEqual(result["status"], "sent")
+            self.assertTrue(result["image"].startswith("data:image/png;base64,"))
+            self.assertIn(b"PRICELESS", submit.call_args.args[0])
+            self.assertNotIn(receipt.QR_CAPTION.encode(), submit.call_args.args[0])
+            self.assertEqual(launcher.stats_today()["labs"][0]["receipt"], 1)
+
+    def test_canvas_renders_real_receipt_without_usb_or_qr(self):
+        with tempfile.TemporaryDirectory() as folder:
+            launcher = Launcher(CanvasConfig(), sessions=FakeSessions(), stats_path=Path(folder) / "events.jsonl")
+            for dish in launcher.content["dishes"]:
+                dish["receipt"].pop("qr")
+            launcher.complete("fusilli")
+            with mock.patch.object(printer, "submit_usb", side_effect=AssertionError("USB submission")), \
+                    mock.patch.object(printer, "usb_status", side_effect=AssertionError("USB lookup")), \
+                    mock.patch.object(receipt, "escpos", side_effect=AssertionError("Printer encoding")), \
+                    mock.patch.object(receipt, "qr_image", side_effect=AssertionError("QR rendering")), \
+                    mock.patch.object(receipt, "png", wraps=receipt.png) as png:
+                self.assertEqual(launcher.printer_status(), {"mode": "screen"})
+                result = launcher.print_receipt("fusilli", [0, 1, 0])
+            self.assertEqual(result["status"], "rendered")
+            self.assertNotIn("job", result)
+            self.assertEqual(png.call_args.args[1].hints, [0, 1, 0])
+            image = Image.open(io.BytesIO(base64.b64decode(result["image"].split(",")[1])))
+            image.load()
+            self.assertEqual(image.width, receipt.WIDTH_DOTS + 2 * receipt.PREVIEW_MARGIN)
+            self.assertGreater(image.height, 100)
+            counts = launcher.stats_today()["labs"][0]
+            self.assertEqual((counts["completed"], counts["receipt"]), (1, 1))
+
+    def test_canvas_does_not_count_a_receipt_that_failed_to_render(self):
+        with tempfile.TemporaryDirectory() as folder:
+            launcher = Launcher(CanvasConfig(), sessions=FakeSessions(), stats_path=Path(folder) / "events.jsonl")
+            launcher.complete("fusilli")
+            with mock.patch.object(printer, "submit_usb", side_effect=AssertionError("USB submission")), \
+                    mock.patch.object(receipt, "png", side_effect=OSError("Cannot render receipt")):
+                with self.assertRaisesRegex(OSError, "Cannot render receipt"):
+                    launcher.print_receipt("fusilli", [0, 0, 0])
+                with self.assertRaises(LookupError):
+                    launcher.print_receipt("fusilli", [0])
+            counts = launcher.stats_today()["labs"][0]
+            self.assertEqual((counts["completed"], counts["receipt"]), (1, 0))
 
     def test_print_sends_ticket(self):
         result = json.loads(self.request("POST", "/api/ticket", {"dish": "soup"})[2])
@@ -161,7 +263,8 @@ class ServerTest(unittest.TestCase):
                 launcher.print_receipt("dip")
                 self.assertIn(b"Receipt #002", submit.call_args.args[0])
                 submit.side_effect = printer.PrintError("Out of paper")
-                with self.assertRaises(printer.PrintError):
+                with mock.patch.object(receipt, "png", side_effect=AssertionError("Preview rendered before USB result")), \
+                        self.assertRaises(printer.PrintError):
                     launcher.print_receipt("soup")
                 submit.side_effect = None
                 launcher = Launcher(StationConfig(), sessions=FakeSessions(), stats_path=path)
