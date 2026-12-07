@@ -5,7 +5,7 @@ if (access) sessionStorage.setItem("diner-access", access);
 if (location.hash) history.replaceState(null, "", "/");
 let client;
 let refreshVersion = 0;
-const state = { dishes: [], path: "attendee", selection: null, order: null, sdkSource: "", dipSource: "", qrEnabled: false, stream: null, generation: 0, starting: false, sending: false };
+const state = { dishes: [], path: "attendee", selection: null, visit: null, legacyOrder: null, sdkSource: "", dipSource: "", qrEnabled: false, stream: null, generation: 0, starting: false, sending: false };
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const notify = (message) => {
     const notice = element("notice");
@@ -41,7 +41,12 @@ function renderMenu() {
     element("staff").setAttribute("aria-pressed", String(state.path === "staff"));
     element("menu-section").hidden = Boolean(state.selection);
     element("order").hidden = !state.selection;
-    element("active-order").hidden = !state.order || Boolean(state.selection);
+    element("create-visit").hidden = Boolean(state.visit || state.legacyOrder || state.selection);
+    element("visit-workspace").hidden = !state.visit;
+    element("visit-workspace").innerHTML = state.visit ? `<p>Your visit workspace: <code>${escape(state.visit.workspace)}</code></p><p>Open any dish. Your work stays here until you finish this visit.</p>` : "";
+    element("finish-visit").hidden = !state.visit;
+    element("finish-legacy").hidden = !state.legacyOrder;
+    for (const id of ["create-visit", "finish-visit", "finish-legacy"]) element(id).disabled = state.starting;
     setQr(state.qrEnabled);
     element("menu").innerHTML = state.dishes.map((dish, index) => `
         <article class="dish">
@@ -50,28 +55,16 @@ function renderMenu() {
           <h3>${escape(dish.name)}</h3><p>${escape(dish.description)}</p>
           ${state.path === "staff" && dish.variants.length ? `<label><span class="tag">Chef's variations</span><select id="recipe-${dish.id}" aria-label="${escape(dish.name)} variation">${dish.variants.map((v) => `<option value="${v.recipe}">${escape(v.label)}</option>`).join("")}</select></label>` : ""}
           <div class="dish-actions">
-            <button data-create="${dish.id}">${state.order ? belongsToDish(state.order, dish) ? "Resume environment" : "Resume current order" : "Create environment"} <span aria-hidden="true">↗</span></button>
-            <button class="read-guide" data-dish="${dish.id}">Read the guide</button>
+            ${state.visit ? `<button data-enter="${dish.id}">Open dish <span aria-hidden="true">↗</span></button>` : ""}
+            <button class="${state.visit ? "read-guide" : ""}" data-dish="${dish.id}">Read the guide</button>
           </div>
         </article>`).join("");
     element("menu").querySelectorAll("[data-dish]").forEach((button) => {
         button.addEventListener("click", () => openDish(button.dataset.dish));
     });
-    element("menu").querySelectorAll("[data-create]").forEach((button) => {
-        button.addEventListener("click", () => createFromMenu(button.dataset.create));
+    element("menu").querySelectorAll("[data-enter]").forEach((button) => {
+        button.addEventListener("click", () => enterDish(button.dataset.enter));
     });
-}
-function belongsToDish(order, dish) {
-    return [dish.recipe, dish.localRecipe, ...dish.variants.map((variant) => variant.recipe)].includes(order.recipe);
-}
-async function createFromMenu(id) {
-    if (state.starting) return;
-    if (state.order) {
-        returnToOrder();
-        return;
-    }
-    openDish(id);
-    await beginEnvironment();
 }
 function safeLink(url, text) {
     const parsed = new URL(url);
@@ -81,7 +74,8 @@ function safeLink(url, text) {
 function renderGuide() {
     const dish = state.dishes.find((item) => item.id === state.selection?.dish);
     if (!dish) throw new Error("Choose a dish from the menu.");
-    const order = state.order?.recipe === state.selection.recipe ? state.order : null;
+    const order = state.visit?.orders.find((row) => row.recipe === state.selection.recipe) ||
+        (state.legacyOrder?.recipe === state.selection.recipe ? state.legacyOrder : null);
     renderMenu();
     const localPractice = state.selection.recipe === dish.localRecipe;
     const attendeeSteps = localPractice ? dish.localAttendee : dish.attendee;
@@ -108,39 +102,17 @@ function renderGuide() {
         ${localPractice ? `<details><summary>With existing authorized GitHub findings</summary><ol>${dish.attendee.map((text) => `<li>${escape(text)}</li>`).join("")}</ol></details>` : ""}
         ${dish.recipe === "sdk" ? `<details><summary>Read the bundled starter (read-only)</summary><pre><code>${escape(state.sdkSource)}</code></pre></details>` : ""}
         <p>${safeLink(dish.learn, "Keep exploring")}</p>
-        <div class="guide-actions">
-          ${order ? '<button id="finish">Finish this order</button>' :
-            state.order ? '<p>Finish your open order before starting another environment.</p>' :
-            '<button id="use-environment">Create environment</button>'}
-        </div>
-        ${!order && !state.order ? `<p>${dish.recipe === "sdk" || dish.localRecipe ? "Creates a fresh local folder; no installation, external editor, or remote resources." : "Uses this station's configured recipe and budget. Missing prerequisites are reported here."}</p>` : ""}
-        ${order ? "<p>Your work stays with this order. Finishing never hands it to another guest or deletes it automatically.</p>" : ""}`;
+        ${dish.id === "fusilli" ? "<p>This chat exercise needs no repository or additional environment.</p>" :
+            !order ? `<p>${state.visit ? "Use Open dish on the menu when you want to attach this lab to your visit." : "Create environment on the main menu to start your visit. Reading this guide does not create resources."}</p>` : ""}
+        ${order ? "<p>Switch dishes freely; your work stays in this visit. Finish visit retires all its resources without deleting or reusing them.</p>" : ""}`;
     element("back-menu").addEventListener("click", () => {
         if (state.starting) return;
         state.selection = null;
         notify("");
         renderMenu();
     });
-    element("use-environment")?.addEventListener("click", beginEnvironment);
     element("order").querySelectorAll("[data-run]").forEach((button) => {
         button.addEventListener("click", () => runPrompt(Number(button.dataset.run)));
-    });
-    element("finish")?.addEventListener("click", async () => {
-        if (state.starting) return;
-        state.starting = true;
-        refreshVersion++;
-        element("order").querySelectorAll("button").forEach((item) => { item.disabled = true; });
-        try {
-            await api("/api/finish", { id: order.id, client });
-            state.order = null;
-            state.selection = null;
-            notify("");
-            renderMenu();
-        } catch (error) { notify(error.message); }
-        finally {
-            state.starting = false;
-            if (state.selection) renderGuide();
-        }
     });
 }
 async function runPrompt(index) {
@@ -170,22 +142,36 @@ function openDish(id, recipe) {
     renderGuide();
     element("order").scrollIntoView({ behavior: "smooth" });
 }
-function returnToOrder() {
-    if (!state.order) return;
-    const dish = state.dishes.find((item) => belongsToDish(state.order, item));
-    if (!dish) throw new Error("Order does not match the catalog.");
-    state.path = state.order.path;
-    openDish(dish.id, state.order.recipe);
-}
-async function beginEnvironment() {
-    if (state.starting || state.order || !state.selection) return;
+async function changeVisit(finish = false) {
+    if (state.starting) return;
     state.starting = true;
     refreshVersion++;
     notify("");
+    renderMenu();
+    try {
+        if (finish) {
+            await api("/api/visit/finish", { id: state.visit.id });
+            state.visit = null;
+        } else state.visit = await api("/api/visit", {});
+        state.selection = null;
+    } catch (error) { notify(error.message); }
+    finally {
+        state.starting = false;
+        renderMenu();
+    }
+}
+async function enterDish(id) {
+    if (state.starting) return;
+    openDish(id);
+    if (!state.visit || id === "fusilli" || state.visit.orders.some((row) => row.recipe === state.selection.recipe)) return;
+    state.starting = true;
+    refreshVersion++;
+    renderMenu();
     element("order").querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
-        state.order = await api("/api/create", { dish: state.selection.dish, path: state.path, recipe: state.selection.recipe, client });
-        state.selection.recipe = state.order.recipe;
+        const result = await api("/api/visit/dish", { visit: state.visit.id, dish: id, path: state.path, recipe: state.selection.recipe });
+        state.visit = result.visit;
+        if (result.order) state.selection.recipe = result.order.recipe;
     } catch (error) { notify(error.message); }
     finally {
         state.starting = false;
@@ -238,7 +224,6 @@ async function startCamera() {
 }
 for (const path of ["attendee", "staff"]) element(path).addEventListener("click", () => {
     if (state.starting) return;
-    if (state.order) { notify("Finish your current order before changing experiences."); return; }
     state.path = path;
     notify("");
     if (state.selection) {
@@ -247,7 +232,19 @@ for (const path of ["attendee", "staff"]) element(path).addEventListener("click"
         renderGuide();
     } else renderMenu();
 });
-element("return-to-order").addEventListener("click", returnToOrder);
+element("create-visit").addEventListener("click", () => changeVisit());
+element("finish-visit").addEventListener("click", () => changeVisit(true));
+element("finish-legacy").addEventListener("click", async () => {
+    if (state.starting) return;
+    state.starting = true;
+    refreshVersion++;
+    try {
+        await api("/api/finish", { id: state.legacyOrder.id, client });
+        state.legacyOrder = null;
+        notify("");
+    } catch (error) { notify(error.message); }
+    finally { state.starting = false; renderMenu(); }
+});
 element("camera").addEventListener("click", startCamera);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
 window.addEventListener("pagehide", stopCamera);
@@ -261,17 +258,18 @@ async function refresh() {
     }
     if (version !== refreshVersion || state.starting) return;
     const first = !state.dishes.length;
-    const orderChanged = state.order?.id !== data.order?.id;
+    const visitChanged = JSON.stringify(state.visit) !== JSON.stringify(data.visit || null);
+    const orderChanged = state.legacyOrder?.id !== data.order?.id;
     client = data.client;
     state.dishes = data.dishes;
-    state.order = data.order;
+    state.legacyOrder = data.order;
+    state.visit = data.visit || null;
     state.sdkSource = data.sdkSource || "";
     state.dipSource = data.dipSource || "";
     element("event").textContent = data.event;
     setQr(data.qrEnabled);
-    if (orderChanged && state.order) returnToOrder();
-    else if (state.selection && orderChanged) renderGuide();
-    else if (first || orderChanged) renderMenu();
+    if (state.selection && (visitChanged || orderChanged)) renderGuide();
+    else if (first || visitChanged || orderChanged) renderMenu();
 }
 refresh().catch((error) => notify(error.message));
 setInterval(() => {

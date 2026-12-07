@@ -64,6 +64,10 @@ h1 em { font-weight: 500; color: var(--red); }
 .guide-actions button:hover:not(:disabled) { background: var(--red); }
 .resources { display: flex; flex-wrap: wrap; gap: 12px; padding: 18px 0; }
 .resources a { overflow-wrap: anywhere; font-size: 13px; border: 1px solid var(--line); padding: 10px; border-radius: 5px; }
+#visit { margin: 0 0 24px; }
+#create-visit { background: var(--red); color: var(--paper); }
+#create-visit:hover { background: var(--ink); }
+#visit-workspace code, .resources code { overflow-wrap: anywhere; }
 #notice { border-left: 4px solid var(--red); padding: 18px; margin: 20px 0; background: #fae7da; line-height: 1.5; }
 #finish { margin-top: 24px; background: var(--ink); color: var(--paper); }
 footer { display: flex; justify-content: space-between; gap: 20px; font-size: 10px; line-height: 1.6; padding-top: 28px; padding-bottom: 25px; }

@@ -25,6 +25,12 @@
       </div>
     </section>
     <div id="notice" role="alert" hidden></div>
+    <section id="visit" aria-label="Your visit">
+      <button id="create-visit">Create environment</button>
+      <div id="visit-workspace" hidden></div>
+      <button id="finish-visit" hidden>Finish visit</button>
+      <button id="finish-legacy" hidden>Finish earlier order</button>
+    </section>
     <section id="scan" hidden aria-labelledby="scan-title">
       <h2 id="scan-title">Got your order ticket?</h2>
       <p>Scan the QR code from the diner ticket, or choose your dish below.</p>
@@ -34,7 +40,6 @@
     </section>
     <section id="menu-section" aria-labelledby="menu-title">
       <div class="section-title"><h2 id="menu-title">On the menu</h2><span>GOOD CODE. GOOD COMPANY.</span></div>
-      <p id="active-order" hidden>You have an open environment. <button id="return-to-order">Return to your order</button></p>
       <div id="menu"></div>
     </section>
     <section id="order" hidden aria-live="polite"></section>

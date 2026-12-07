@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -164,6 +164,17 @@ export class Provisioner {
             }
         }
     }
+    async attachLocal(row, visit, save) {
+        const source = join(this.dir, "orders", row.id, "starter");
+        const path = join(this.dir, "visits", visit.id, row.recipe);
+        if (visit.workspace !== dirname(path) || row.client !== `${visit.id}-${row.recipe}` ||
+            row.resources.length !== 1 || row.resources[0].path !== source || existsSync(path)) {
+            throw new Error("Local workspace ownership does not match this visit.");
+        }
+        // Record both the destination and original order before moving, so interrupted work stays owned.
+        save([{ ...row.resources[0], path, visit: visit.id }]);
+        renameSync(source, path);
+    }
     async ready(row, settings) {
         const resources = structuredClone(row.resources);
         if (!resources.length) return { ready: false, reason: "No recorded resources." };
@@ -257,6 +268,7 @@ export class Provisioner {
         return { ready: true, resources };
     }
     async remove(row, settings) {
+        settings ||= {};
         const folder = join(this.dir, "orders", row.id);
         if (!/^[a-f0-9-]{36}$/.test(row.id) || !resolve(folder).startsWith(join(this.dir, "orders") + sep)) throw new Error("Invalid owned workspace.");
         let cleanupScript;
@@ -295,6 +307,16 @@ export class Provisioner {
             pending: true, deleted: false, previews, workflowUrl: `https://github.com/${controlRepo}/actions`,
             message: "Preview only. This order remains retired and retained. Use the established reviewed cleanup workflow; the diner does not delete remote resources or dispatch cleanup. Codespaces and local artifacts remain untouched.",
         };
+        for (const resource of row.resources.filter((item) => item.kind === "local" && item.visit)) {
+            const expected = join(this.dir, "visits", resource.visit, row.recipe);
+            if (!/^[a-f0-9-]{36}$/.test(resource.visit) || row.client !== `${resource.visit}-${row.recipe}` || resource.path !== expected) {
+                throw new Error("Local workspace ownership does not match this visit.");
+            }
+            if (existsSync(expected)) {
+                if (realpathSync(expected) !== join(realpathSync(this.dir), "visits", resource.visit, row.recipe)) throw new Error("The visit workspace moved; inspect it before cleanup.");
+                rmSync(expected, { recursive: true });
+            }
+        }
         if (existsSync(folder)) rmSync(folder, { recursive: true });
     }
 }

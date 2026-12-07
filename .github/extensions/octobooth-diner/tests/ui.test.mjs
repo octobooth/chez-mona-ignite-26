@@ -13,7 +13,7 @@ function renderer({ qrEnabled = false, media, startError, fetchHook } = {}) {
             addEventListener(name, callback) { this.handlers[name] = callback; },
             setAttribute(name, value) { this.attributes[name] = value; },
             querySelectorAll(selector) {
-                return [...this.innerHTML.matchAll(/data-(dish|create|run)="([^"]+)"/g)]
+                return [...this.innerHTML.matchAll(/data-(dish|enter|run)="([^"]+)"/g)]
                     .filter((match) => selector === `[data-${match[1]}]`)
                     .map((match) => {
                         const button = get(`${id}-${match[1]}-${match[2]}`);
@@ -28,7 +28,7 @@ function renderer({ qrEnabled = false, media, startError, fetchHook } = {}) {
     const requests = [];
     let menu = { dishes: catalog.dishes.map((dish) => ({ ...dish, ...(dish.practice ? { practice: { ...dish.practice,
         prompts: dish.practice.prompts.map((prompt, index) => ({ ...prompt, text: exercisePrompt(dish, index) })),
-    } } : {}) })), qrEnabled, client: "test", order: null, event: "Test", environmentEnabled: false,
+    } } : {}) })), qrEnabled, client: "test", order: null, visit: null, event: "Test", environmentEnabled: false,
         sdkSource: readFileSync(new URL("../../../../copilot-sdk/main.py", import.meta.url), "utf8") };
     const context = vm.createContext({
         document: { getElementById: get, addEventListener() {}, hidden: false, createElement: () => ({ getContext: () => ({}) }) },
@@ -40,10 +40,17 @@ function renderer({ qrEnabled = false, media, startError, fetchHook } = {}) {
             requests.push({ path, options });
             const overridden = fetchHook?.(path, options, structuredClone(menu));
             if (overridden) return overridden;
-            if (startError && path.startsWith("/api/create")) return { ok: false, json: async () => ({ error: startError }) };
-            return { ok: true, json: async () => path === "/api/menu" ? menu : {
-                id: "order", recipe: "sdk", path: "attendee", resources: [],
-            } };
+            if (startError && path === "/api/visit/dish") return { ok: false, json: async () => ({ error: startError }) };
+            if (path === "/api/visit") menu.visit ||= { id: "visit", workspace: "/visit", orders: [] };
+            if (path === "/api/visit/finish") menu.visit = null;
+            let order;
+            if (path === "/api/visit/dish") {
+                const input = JSON.parse(options.body);
+                order = { id: input.recipe, recipe: input.recipe, path: input.path, resources: [] };
+                menu.visit.orders.push(order);
+            }
+            return { ok: true, json: async () => structuredClone(path === "/api/menu" ? menu :
+                path === "/api/visit" ? menu.visit : { visit: menu.visit, order }) };
         },
     });
     vm.runInContext(readFileSync(new URL("../ui.js", import.meta.url), "utf8"), context);
@@ -62,44 +69,55 @@ test("QR-disabled mode never requests a camera and opens the guide without alloc
     assert.match(ui.get("order").innerHTML, /define_tool/);
     assert.match(ui.get("order").innerHTML, /Try it in Copilot/);
     assert.doesNotMatch(ui.get("order").innerHTML, /Open in VS Code|Create a local starter/);
-    assert.match(ui.get("order").innerHTML, /id="use-environment">Create environment/);
+    assert.doesNotMatch(ui.get("order").innerHTML, /id="use-environment"/);
+    assert.equal(ui.get("create-visit").hidden, true);
 });
 
-test("main-menu Create environment attaches the exercise in one selection and resumes without another POST", async () => {
-    const ui = renderer({ fetchHook: (path) => path === "/api/create" ? {
-        ok: true, json: async () => ({ id: "local", recipe: "dip-local", path: "attendee", resources: [{ kind: "local", path: "/test/exercise" }] }),
-    } : undefined });
+test("one main-menu create starts a visit; dishes attach lazily and revisits do not allocate again", async () => {
+    const ui = renderer();
     await ui.eval("refresh()");
-    assert.equal(ui.get("menu").querySelectorAll("[data-create]").length, 5);
+    assert.equal(ui.get("create-visit").hidden, false);
     assert.equal(ui.requests.filter((item) => item.options.method === "POST").length, 0);
-    await ui.get("menu-create-dip").handlers.click();
+    await ui.get("create-visit").handlers.click();
+    assert.equal(ui.eval("state.selection"), null);
+    assert.equal(ui.eval("state.visit.orders.length"), 0);
+    assert.equal(ui.get("create-visit").hidden, true);
+    assert.equal(ui.get("menu").querySelectorAll("[data-enter]").length, 5);
+    await ui.get("menu-enter-dip").handlers.click();
     assert.equal(ui.eval("state.selection.dish"), "dip");
-    assert.equal(ui.eval("state.order.id"), "local");
-    assert.match(ui.get("order").innerHTML, /\/test\/exercise/);
+    assert.equal(ui.eval("state.visit.orders[0].recipe"), "dip-local");
     assert.match(ui.get("order").innerHTML, /Local remediation exercise/);
     ui.get("back-menu").handlers.click();
-    assert.match(ui.get("menu").innerHTML, /Resume environment/);
-    await ui.get("menu-create-dip").handlers.click();
-    assert.equal(ui.eval("state.order.id"), "local");
-    assert.deepEqual(ui.requests.filter((item) => item.options.method === "POST").map((item) => item.path), ["/api/create"]);
+    await ui.get("menu-enter-fusilli").handlers.click();
+    ui.get("back-menu").handlers.click();
+    await ui.get("menu-enter-fried-chicken").handlers.click();
+    ui.get("back-menu").handlers.click();
+    await ui.get("menu-enter-dip").handlers.click();
+    assert.equal(ui.eval("state.visit.orders.length"), 2);
+    assert.deepEqual(ui.requests.filter((item) => item.options.method === "POST").map((item) => item.path),
+        ["/api/visit", "/api/visit/dish", "/api/visit/dish"]);
+    await ui.get("finish-visit").handlers.click();
+    assert.equal(ui.eval("state.visit"), null);
+    assert.equal(ui.eval("state.selection"), null);
 });
 
 test("menu creation uses the chosen staff variation; reading its guide does not create", async () => {
     const ui = renderer();
     await ui.eval("refresh()");
+    await ui.get("create-visit").handlers.click();
     ui.get("staff").handlers.click();
     ui.get("recipe-sandwich").value = "delivery-stack";
     await ui.get("menu-dish-sandwich").handlers.click();
-    assert.equal(ui.requests.filter((item) => item.options.method === "POST").length, 0);
+    assert.equal(ui.requests.filter((item) => item.path === "/api/visit/dish").length, 0);
     ui.get("back-menu").handlers.click();
     ui.get("recipe-sandwich").value = "delivery-stack";
-    await ui.get("menu-create-sandwich").handlers.click();
-    const request = JSON.parse(ui.requests.find((item) => item.path === "/api/create").options.body);
+    await ui.get("menu-enter-sandwich").handlers.click();
+    const request = JSON.parse(ui.requests.find((item) => item.path === "/api/visit/dish").options.body);
     assert.equal(request.recipe, "delivery-stack");
     assert.equal(request.path, "staff");
 });
 
-test("late menu polling cannot erase a started order or resurrect a finished order", async () => {
+test("late menu polling cannot erase a started visit or resurrect a finished visit", async () => {
     let release;
     let delayMenu = false;
     const ui = renderer({ fetchHook: (path, options, menu) => {
@@ -109,41 +127,43 @@ test("late menu polling cannot erase a started order or resurrect a finished ord
         }
     } });
     await ui.eval("refresh()");
-    ui.eval("openDish('fried-chicken')");
     delayMenu = true;
     const beforeStart = ui.eval("refresh()");
-    await ui.eval("beginEnvironment()");
+    await ui.get("create-visit").handlers.click();
     release();
     await beforeStart;
-    assert.equal(ui.eval("state.order.id"), "order");
+    assert.equal(ui.eval("state.visit.id"), "visit");
 
-    ui.setMenu({ order: { id: "order", recipe: "sdk", path: "attendee", resources: [] } });
     delayMenu = true;
     const beforeFinish = ui.eval("refresh()");
-    await ui.get("finish").handlers.click();
+    await ui.get("finish-visit").handlers.click();
     release();
     await beforeFinish;
-    assert.equal(ui.eval("state.order"), null);
+    assert.equal(ui.eval("state.visit"), null);
     assert.equal(ui.eval("state.selection"), null);
 });
 
-test("environment creation is a separate explicit action, with errors kept visible", async () => {
+test("one unavailable dish keeps the visit and other guides usable", async () => {
     const ui = renderer();
     ui.setMenu({ environmentEnabled: true });
     await ui.eval("refresh()");
-    ui.eval("openDish('fried-chicken')");
-    await ui.eval("beginEnvironment()");
-    const starts = ui.requests.filter((r) => r.path === "/api/create");
+    await ui.get("create-visit").handlers.click();
+    await ui.eval("enterDish('fried-chicken')");
+    const starts = ui.requests.filter((r) => r.path === "/api/visit/dish");
     assert.equal(starts.length, 1);
     assert.equal(JSON.parse(starts[0].options.body).dish, "fried-chicken");
     assert.match(ui.get("order").innerHTML, /YOUR ORDER/);
     const blocked = renderer({ startError: "No prepared environment" });
     await blocked.eval("refresh()");
-    blocked.eval("openDish('fried-chicken')");
-    await blocked.eval("beginEnvironment()");
+    await blocked.get("create-visit").handlers.click();
+    await blocked.eval("enterDish('soup')");
     assert.equal(blocked.get("notice").textContent, "No prepared environment");
     assert.match(blocked.get("order").innerHTML, /LAB GUIDE/);
-    assert.equal(blocked.eval("state.order"), null);
+    assert.equal(blocked.eval("state.visit.id"), "visit");
+    blocked.get("back-menu").handlers.click();
+    await blocked.get("menu-enter-fusilli").handlers.click();
+    assert.equal(blocked.eval("state.selection.dish"), "fusilli");
+    assert.equal(blocked.get("notice").textContent, "");
 });
 
 test("all five guides and staff variations remain browsable while paused and survive polling", async () => {
@@ -175,13 +195,12 @@ test("browsing another guide does not discard an active local order", async () =
     const ui = renderer();
     ui.setMenu({ environmentEnabled: true });
     await ui.eval("refresh()");
-    ui.eval("openDish('fried-chicken')");
-    await ui.eval("beginEnvironment()");
-    assert.equal(ui.requests.filter((r) => r.path === "/api/create").length, 1);
+    await ui.get("create-visit").handlers.click();
+    await ui.eval("enterDish('fried-chicken')");
+    assert.equal(ui.requests.filter((r) => r.path === "/api/visit/dish").length, 1);
     ui.eval("openDish('fusilli')");
-    assert.match(ui.get("order").innerHTML, /Finish your open order/);
-    assert.equal(ui.eval("state.order.id"), "order");
-    ui.eval("returnToOrder()");
+    assert.equal(ui.eval("state.visit.orders[0].id"), "sdk");
+    await ui.eval("enterDish('fried-chicken')");
     assert.match(ui.get("order").innerHTML, /YOUR ORDER/);
 });
 
@@ -229,18 +248,19 @@ test("returning to the menu permits ticket scanning without releasing an active 
         requested++;
         return { getTracks: () => [{ stop: () => stopped++ }] };
     } });
-    ui.setMenu({ order: { id: "owned", recipe: "sdk", path: "attendee", resources: [] } });
+    ui.setMenu({ visit: { id: "visit", workspace: "/visit", orders: [{ id: "owned", recipe: "sdk", path: "attendee", resources: [] }] } });
     await ui.eval("refresh()");
+    ui.eval("openDish('fried-chicken')");
     await ui.eval("startCamera()");
     assert.equal(requested, 0);
     ui.get("back-menu").handlers.click();
     assert.equal(ui.get("scan").hidden, false);
     await ui.eval("startCamera()");
     assert.equal(requested, 1);
-    assert.equal(ui.eval("state.order.id"), "owned");
+    assert.equal(ui.eval("state.visit.orders[0].id"), "owned");
     ui.eval("openDish('fusilli')");
     assert.equal(stopped, 1);
-    assert.equal(ui.eval("state.order.id"), "owned");
+    assert.equal(ui.eval("state.visit.orders[0].id"), "owned");
     assert.equal(ui.requests.filter((r) => r.options?.method === "POST").length, 0);
 });
 

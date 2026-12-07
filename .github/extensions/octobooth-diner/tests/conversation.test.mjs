@@ -51,11 +51,12 @@ test("native panel routes real local creation and catalog exercises only to its 
         assert.equal((await first("/staff/status")).status, 403);
         assert.equal(sent[0].length, 3);
         assert.equal(station.store.list().length, 0);
-        const order = await first("/api/create", { dish: "dip", recipe: "dip-local", path: "attendee" });
+        const visit = await first("/api/visit", {});
+        const order = await first("/api/visit/dish", { visit: visit.data.id, dish: "dip", recipe: "dip-local", path: "attendee" });
         assert.equal(order.status, 200);
-        assert.equal(order.data.recipe, "dip-local");
-        assert.equal(order.data.resources[0].kind, "local");
-        assert.equal((await second("/api/menu")).data.order.id, order.data.id);
+        assert.equal(order.data.order.recipe, "dip-local");
+        assert.equal(order.data.order.resources[0].kind, "local");
+        assert.equal((await second("/api/menu")).data.visit.orders[0].id, order.data.order.id);
         assert.equal(station.store.get("event"), null);
     } finally {
         await Promise.all(panels.map((panel) => panel.close()));

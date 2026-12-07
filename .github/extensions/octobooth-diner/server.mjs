@@ -7,6 +7,7 @@ import { Store, validateSettings } from "./store.mjs";
 import { Kitchen } from "./lifecycle.mjs";
 import { Provisioner } from "./provisioner.mjs";
 import { practiceDishes } from "./practice.mjs";
+import { Visits } from "./visits.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
@@ -39,6 +40,7 @@ export async function startStation(dir, station, { adapter, polling = true } = {
     };
     const kitchen = new Kitchen(store, adapter || new Provisioner(dir, catalog.recipes, undefined, active), catalog.recipes, active);
     kitchen.recover();
+    const visits = new Visits(store, kitchen, dir, catalog, station);
     const stationClient = store.get("client") || randomUUID();
     store.set("client", stationClient);
     const guestToken = randomBytes(32).toString("hex");
@@ -53,6 +55,10 @@ export async function startStation(dir, station, { adapter, polling = true } = {
         resources: row.resources.map((resource) => resource.kind === "local"
             ? { kind: "local", path: resource.path }
             : { kind: "remote", repo: resource.repo, url: `https://github.com/${resource.repo}`, pagesUrl: resource.pagesUrl, pulls: resource.pulls }),
+    } : null;
+    const publicVisit = (visit) => visit ? {
+        id: visit.id, workspace: visit.workspace,
+        orders: visits.orders(visit).filter((row) => row.state === "assigned").map(publicOrder),
     } : null;
     const server = createServer(async (req, res) => {
         res.setHeader("Cache-Control", "no-store");
@@ -81,10 +87,11 @@ export async function startStation(dir, station, { adapter, polling = true } = {
                     sdkSource: readFileSync(join(root, "copilot-sdk/main.py"), "utf8"),
                     dipSource: readFileSync(join(here, "examples/dip/audit-record.mjs"), "utf8"),
                     client: stationClient, order: publicOrder(order),
+                    visit: publicVisit(visits.current()),
                 });
             }
             if (req.method === "GET" && url.pathname === "/staff/status" && staff) {
-                return send(res, 200, { settings: store.get("event"), environments: store.list(), faults: store.faults() });
+                return send(res, 200, { settings: store.get("event"), visits: store.get("visits", []), environments: store.list(), faults: store.faults() });
             }
             if (req.method !== "POST") return send(res, 404, { error: "Not found." });
             if (!staff && req.headers.origin !== origin) return send(res, 403, { error: "Same-origin requests only." });
@@ -98,6 +105,16 @@ export async function startStation(dir, station, { adapter, polling = true } = {
             if (url.pathname === "/api/run") {
                 return send(res, 503, { error: "No Copilot conversation is attached. Reopen the native diner canvas in your conversation." });
             }
+            if (url.pathname === "/api/visit") return send(res, 200, publicVisit(visits.create()));
+            if (url.pathname === "/api/visit/dish") {
+                const order = await visits.enter(body);
+                return send(res, 200, { visit: publicVisit(visits.current()), order: publicOrder(order) });
+            }
+            if (url.pathname === "/api/visit/finish") {
+                visits.finish(body.id);
+                return send(res, 200, { finished: true });
+            }
+            if (visits.current() && ["/api/create", "/api/start", "/api/finish"].includes(url.pathname)) throw new Error("Use the current visit to open dishes or finish.");
             if (url.pathname === "/api/create") {
                 return send(res, 200, publicOrder(await kitchen.createAndAssign({ ...body, client: stationClient }, catalog.dishes, station)));
             }
@@ -110,6 +127,7 @@ export async function startStation(dir, station, { adapter, polling = true } = {
             }
             if (!staff) return send(res, 403, { error: "Staff action required." });
             if (url.pathname === "/staff/configure") {
+                if (visits.current()) throw new Error("Finish the active visit before changing event settings.");
                 if (kitchen.busy) throw new Error("Pause the kitchen and wait for its current operation before reconfiguring.");
                 if (store.list().some((row) => !["retired", "deleted"].includes(row.state))) throw new Error("Retire existing orders before changing event settings.");
                 const settings = validateSettings(body, catalog.recipes);

@@ -97,7 +97,7 @@ export class Kitchen {
         }
         return { item, selected };
     }
-    async createAndAssign(input, catalog, station) {
+    async createAndAssign(input, catalog, station, visit = null) {
         this.guard();
         const { item, selected } = this.selection(input, catalog);
         const recipe = item.id === "dip" ? item.localRecipe : selected;
@@ -125,7 +125,7 @@ export class Kitchen {
                     .reduce((sum, row) => sum + (this.recipes[row.recipe].templates?.length || 1), 0);
                 if (used >= settings.maxResources) throw new Error("Station resource budget reached. Retained work was not deleted or reused; ask the host to review capacity.");
                 created = this.store.add(settings.event, recipe, Date.parse(settings.eventEnd) + 7 * 86400_000);
-                this.store.update(created.id, { state: "creating" });
+                this.store.update(created.id, { state: "creating", ...(visit ? { client: input.client } : {}) });
                 await this.adapter.create(created, settings, (resources) => {
                     this.guard();
                     this.store.update(created.id, { resources });
@@ -135,7 +135,7 @@ export class Kitchen {
                 if (!result.ready) throw new Error(`Local files are not ready: ${result.reason}`);
                 this.store.update(created.id, { state: "ready", resources: result.resources, checked: Date.now() });
             }
-            return await this.assign(request, catalog, settings);
+            return await this.assign(request, catalog, settings, visit);
         } catch (error) {
             this.guard();
             if (created) this.store.update(created.id, { state: "quarantined", error: error.message });
@@ -143,7 +143,7 @@ export class Kitchen {
             throw error;
         } finally { this.busy = false; }
     }
-    async assign({ dish, recipe, path, client }, catalog, localSettings = null) {
+    async assign({ dish, recipe, path, client }, catalog, localSettings = null, visit = null) {
         this.guard();
         const { selected } = this.selection({ dish, recipe, path, client }, catalog);
         const settings = localSettings || this.store.get("event");
@@ -156,7 +156,7 @@ export class Kitchen {
             const found = rows.find((r) => r.event === settings.event && r.recipe === selected && r.state === "ready" && !r.assigned);
             if (!found) throw new Error("This dish cannot be served yet. Ask the booth host for help or choose another dish.");
             this.store.update(found.id, { state: "checking", client });
-            return found;
+            return this.store.find(found.id);
         });
         try {
             const result = await this.adapter.ready(row, settings);
@@ -170,13 +170,20 @@ export class Kitchen {
             if (JSON.stringify(result.resources) !== JSON.stringify(row.resources)) {
                 throw new Error("The reserved environment changed after preparation; it has been withheld.");
             }
+            if (visit && this.recipes[selected].local) {
+                await this.adapter.attachLocal(row, visit, (resources) => {
+                    this.guard();
+                    this.store.update(row.id, { resources });
+                });
+                this.guard();
+            }
             this.store.update(row.id, { state: "assigned", assigned: new Date().toISOString(), path, checked: Date.now() });
             this.replenish();
             return this.store.find(row.id);
         } catch (error) {
             this.guard();
             if (error.code === "ASSIGNMENT_PAUSED") throw error;
-            this.store.update(row.id, { state: "quarantined", error: error.message, client: null });
+            this.store.update(row.id, { state: "quarantined", error: error.message, client: visit ? client : null });
             this.report(`${row.id}: ${error.message}`);
             throw new Error("The kitchen needs the booth host's attention. This environment was not handed out.");
         }
