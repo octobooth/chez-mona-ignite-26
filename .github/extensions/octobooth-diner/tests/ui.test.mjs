@@ -3,25 +3,36 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { catalog } from "../server.mjs";
+import { exercisePrompt } from "../practice.mjs";
 
-function renderer({ qrEnabled = false, media, startError, clipboard, fetchHook } = {}) {
+function renderer({ qrEnabled = false, media, startError, fetchHook } = {}) {
     const elements = new Map();
     const get = (id) => {
         if (!elements.has(id)) elements.set(id, {
             hidden: false, textContent: "", innerHTML: "", attributes: {}, handlers: {},
             addEventListener(name, callback) { this.handlers[name] = callback; },
             setAttribute(name, value) { this.attributes[name] = value; },
-            querySelectorAll: () => [], scrollIntoView() {}, play: async () => {},
+            querySelectorAll(selector) {
+                return [...this.innerHTML.matchAll(/data-(dish|create|run)="([^"]+)"/g)]
+                    .filter((match) => selector === `[data-${match[1]}]`)
+                    .map((match) => {
+                        const button = get(`${id}-${match[1]}-${match[2]}`);
+                        button.dataset = { [match[1]]: match[2] };
+                        return button;
+                    });
+            }, scrollIntoView() {}, play: async () => {},
             focus() { this.focused = true; }, select() { this.selected = true; },
         });
         return elements.get(id);
     };
     const requests = [];
-    let menu = { dishes: catalog.dishes, qrEnabled, client: "test", order: null, event: "Test", environmentEnabled: false,
+    let menu = { dishes: catalog.dishes.map((dish) => ({ ...dish, ...(dish.practice ? { practice: { ...dish.practice,
+        prompts: dish.practice.prompts.map((prompt, index) => ({ ...prompt, text: exercisePrompt(dish, index) })),
+    } } : {}) })), qrEnabled, client: "test", order: null, event: "Test", environmentEnabled: false,
         sdkSource: readFileSync(new URL("../../../../copilot-sdk/main.py", import.meta.url), "utf8") };
     const context = vm.createContext({
         document: { getElementById: get, addEventListener() {}, hidden: false, createElement: () => ({ getContext: () => ({}) }) },
-        window: { addEventListener() {} }, navigator: { clipboard, mediaDevices: { getUserMedia: media || (() => { throw new Error("Unexpected camera request"); }) } },
+        window: { addEventListener() {} }, navigator: { mediaDevices: { getUserMedia: media || (() => { throw new Error("Unexpected camera request"); }) } },
         URL, URLSearchParams, location: { hash: "" }, history: { replaceState() {} },
         sessionStorage: { getItem() { return "test"; }, setItem() {} },
         setInterval() {}, setTimeout() {}, requestAnimationFrame() {},
@@ -54,19 +65,38 @@ test("QR-disabled mode never requests a camera and opens the guide without alloc
     assert.match(ui.get("order").innerHTML, /id="use-environment">Create environment/);
 });
 
-test("one Create environment click attaches the local defensive exercise without an approval flow", async () => {
+test("main-menu Create environment attaches the exercise in one selection and resumes without another POST", async () => {
     const ui = renderer({ fetchHook: (path) => path === "/api/create" ? {
         ok: true, json: async () => ({ id: "local", recipe: "dip-local", path: "attendee", resources: [{ kind: "local", path: "/test/exercise" }] }),
     } : undefined });
     await ui.eval("refresh()");
-    ui.eval("openDish('dip')");
-    assert.match(ui.get("order").innerHTML, /Create environment/);
-    await ui.get("use-environment").handlers.click();
+    assert.equal(ui.get("menu").querySelectorAll("[data-create]").length, 5);
+    assert.equal(ui.requests.filter((item) => item.options.method === "POST").length, 0);
+    await ui.get("menu-create-dip").handlers.click();
     assert.equal(ui.eval("state.selection.dish"), "dip");
     assert.equal(ui.eval("state.order.id"), "local");
     assert.match(ui.get("order").innerHTML, /\/test\/exercise/);
     assert.match(ui.get("order").innerHTML, /Local remediation exercise/);
+    ui.get("back-menu").handlers.click();
+    assert.match(ui.get("menu").innerHTML, /Resume environment/);
+    await ui.get("menu-create-dip").handlers.click();
+    assert.equal(ui.eval("state.order.id"), "local");
     assert.deepEqual(ui.requests.filter((item) => item.options.method === "POST").map((item) => item.path), ["/api/create"]);
+});
+
+test("menu creation uses the chosen staff variation; reading its guide does not create", async () => {
+    const ui = renderer();
+    await ui.eval("refresh()");
+    ui.get("staff").handlers.click();
+    ui.get("recipe-sandwich").value = "delivery-stack";
+    await ui.get("menu-dish-sandwich").handlers.click();
+    assert.equal(ui.requests.filter((item) => item.options.method === "POST").length, 0);
+    ui.get("back-menu").handlers.click();
+    ui.get("recipe-sandwich").value = "delivery-stack";
+    await ui.get("menu-create-sandwich").handlers.click();
+    const request = JSON.parse(ui.requests.find((item) => item.path === "/api/create").options.body);
+    assert.equal(request.recipe, "delivery-stack");
+    assert.equal(request.path, "staff");
 });
 
 test("late menu polling cannot erase a started order or resurrect a finished order", async () => {
@@ -155,29 +185,31 @@ test("browsing another guide does not discard an active local order", async () =
     assert.match(ui.get("order").innerHTML, /YOUR ORDER/);
 });
 
-test("Copilot prompt copying is explicit, source-grounded, and reports clipboard denial", async () => {
-    const copied = [];
-    const ui = renderer({ clipboard: { writeText: async (text) => { copied.push(text); } } });
+test("Run in Copilot dispatches the catalog identifier once and reports a missing conversation", async () => {
+    const ui = renderer();
     await ui.eval("refresh()");
     ui.eval("openDish('fried-chicken')");
     assert.match(ui.get("order").innerHTML, /Bundled main.py:/);
     assert.match(ui.get("order").innerHTML, /class GetMenuParams/);
-    ui.get("prompt-0").value = "A prompt selected by the guest";
-    await ui.eval("copyPrompt(0)");
-    assert.deepEqual(copied, ["A prompt selected by the guest"]);
-    assert.match(ui.get("copy-status").textContent, /Paste into the Copilot conversation/);
-    assert.equal(ui.requests.filter((r) => r.options?.method === "POST").length, 0);
+    ui.get("prompt-0").value = "Not an allowed catalog exercise";
+    const button = ui.get("order-run-0");
+    await Promise.all([button.handlers.click(), button.handlers.click()]);
+    assert.match(ui.get("run-status").textContent, /Sent to this Copilot conversation/);
+    const requests = ui.requests.filter((r) => r.options?.method === "POST");
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].path, "/api/run");
+    assert.deepEqual(JSON.parse(requests[0].options.body), { dish: "fried-chicken", index: 0 });
+    assert.equal(button.disabled, false);
 
-    for (const clipboard of [undefined, { writeText: async () => { throw new Error("Clipboard permission denied"); } }]) {
-        const blocked = renderer({ clipboard });
-        await blocked.eval("refresh()");
-        blocked.eval("openDish('fusilli')");
-        await blocked.eval("copyPrompt(0)");
-        assert.equal(blocked.get("prompt-0").selected, true);
-        assert.equal(blocked.get("prompt-0").focused, true);
-        assert.match(blocked.get("copy-status").textContent, /copy it manually/);
-        assert.doesNotMatch(blocked.get("copy-status").textContent, /^Copied/);
-    }
+    const blocked = renderer({ fetchHook: (path) => path === "/api/run" ? {
+        ok: false, json: async () => ({ error: "No Copilot conversation is attached." }),
+    } : undefined });
+    await blocked.eval("refresh()");
+    blocked.eval("openDish('fusilli')");
+    await blocked.get("order-run-0").handlers.click();
+    assert.equal(blocked.get("run-status").textContent, "No Copilot conversation is attached.");
+    assert.equal(blocked.get("order-run-0").disabled, false);
+    assert.doesNotMatch(blocked.get("order").innerHTML, /Copy prompt|data-copy|paste it/);
 });
 
 test("existing QR payload normalization supports all five dishes without URL execution", async () => {

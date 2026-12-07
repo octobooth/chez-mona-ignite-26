@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Store, validateSettings } from "./store.mjs";
 import { Kitchen } from "./lifecycle.mjs";
 import { Provisioner } from "./provisioner.mjs";
+import { practiceDishes } from "./practice.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
@@ -74,7 +75,7 @@ export async function startStation(dir, station, { adapter, polling = true } = {
                 const settings = store.get("event");
                 const order = store.list().find((row) => row.client === stationClient && row.state === "assigned");
                 return send(res, 200, {
-                    dishes: catalog.dishes, event: settings?.event || "Welcome to Octobooth",
+                    dishes: practiceDishes(catalog.dishes), event: settings?.event || "Welcome to Octobooth",
                     qrEnabled: settings?.qrEnabled ?? false, configured: Boolean(settings),
                     environmentEnabled: Boolean(settings?.enabled && Date.now() <= Date.parse(settings.eventEnd)),
                     sdkSource: readFileSync(join(root, "copilot-sdk/main.py"), "utf8"),
@@ -94,6 +95,9 @@ export async function startStation(dir, station, { adapter, polling = true } = {
                 if (raw.length > 32_768) return send(res, 413, { error: "Request too large." });
             }
             const body = JSON.parse(raw);
+            if (url.pathname === "/api/run") {
+                return send(res, 503, { error: "No Copilot conversation is attached. Reopen the native diner canvas in your conversation." });
+            }
             if (url.pathname === "/api/create") {
                 return send(res, 200, publicOrder(await kitchen.createAndAssign({ ...body, client: stationClient }, catalog.dishes, station)));
             }

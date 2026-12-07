@@ -5,7 +5,7 @@ if (access) sessionStorage.setItem("diner-access", access);
 if (location.hash) history.replaceState(null, "", "/");
 let client;
 let refreshVersion = 0;
-const state = { dishes: [], path: "attendee", selection: null, order: null, sdkSource: "", dipSource: "", qrEnabled: false, stream: null, generation: 0, starting: false };
+const state = { dishes: [], path: "attendee", selection: null, order: null, sdkSource: "", dipSource: "", qrEnabled: false, stream: null, generation: 0, starting: false, sending: false };
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const notify = (message) => {
     const notice = element("notice");
@@ -49,11 +49,29 @@ function renderMenu() {
           <p class="tag">${escape(dish.tag)}</p>
           <h3>${escape(dish.name)}</h3><p>${escape(dish.description)}</p>
           ${state.path === "staff" && dish.variants.length ? `<label><span class="tag">Chef's variations</span><select id="recipe-${dish.id}" aria-label="${escape(dish.name)} variation">${dish.variants.map((v) => `<option value="${v.recipe}">${escape(v.label)}</option>`).join("")}</select></label>` : ""}
-          <button data-dish="${dish.id}">${state.path === "staff" ? "Lead this demo" : "Try this dish"} <span aria-hidden="true">↗</span></button>
+          <div class="dish-actions">
+            <button data-create="${dish.id}">${state.order ? belongsToDish(state.order, dish) ? "Resume environment" : "Resume current order" : "Create environment"} <span aria-hidden="true">↗</span></button>
+            <button class="read-guide" data-dish="${dish.id}">Read the guide</button>
+          </div>
         </article>`).join("");
     element("menu").querySelectorAll("[data-dish]").forEach((button) => {
         button.addEventListener("click", () => openDish(button.dataset.dish));
     });
+    element("menu").querySelectorAll("[data-create]").forEach((button) => {
+        button.addEventListener("click", () => createFromMenu(button.dataset.create));
+    });
+}
+function belongsToDish(order, dish) {
+    return [dish.recipe, dish.localRecipe, ...dish.variants.map((variant) => variant.recipe)].includes(order.recipe);
+}
+async function createFromMenu(id) {
+    if (state.starting) return;
+    if (state.order) {
+        returnToOrder();
+        return;
+    }
+    openDish(id);
+    await beginEnvironment();
 }
 function safeLink(url, text) {
     const parsed = new URL(url);
@@ -82,9 +100,9 @@ function renderGuide() {
         ${order ? `<div class="resources">${links}</div>` : `<p>Explore the instructions below. No environment is attached to this guide.</p>`}
         ${practice ? `<section class="practice"><h3>Try it in Copilot</h3><p>${escape(practice.intro)}</p>
             ${practice.prompts.map((prompt, index) => `<label for="prompt-${index}">${escape(prompt.label)}</label>
-                <textarea id="prompt-${index}" rows="6" readonly>${escape(prompt.text + (practice.includeSource ? `\n\nBundled main.py:\n\`\`\`python\n${state.sdkSource}\n\`\`\`` : "") + (practice.includeDipSource ? `\n\nFictional audit-record.mjs:\n\`\`\`javascript\n${state.dipSource}\n\`\`\`` : ""))}</textarea>
-                <button data-copy="${index}">Copy prompt</button>`).join("")}
-            <p id="copy-status" role="status">Copy a prompt, paste it into Copilot, then send it. Copying does not run anything.</p></section>` : ""}
+                <textarea id="prompt-${index}" rows="6" readonly>${escape(prompt.text)}</textarea>
+                <button data-run="${index}" ${state.sending ? "disabled" : ""}>Run in Copilot</button>`).join("")}
+            <p id="run-status" role="status">Run this exercise in the Copilot conversation attached to this canvas.</p></section>` : ""}
         <h3>${localPractice ? "Local remediation exercise (no scanner or deployment)" : dish.recipe === "sdk" ? "Starter walkthrough" : "With a prepared environment"}</h3>
         <ol>${steps.map((text) => `<li>${escape(text)}</li>`).join("")}</ol>
         ${localPractice ? `<details><summary>With existing authorized GitHub findings</summary><ol>${dish.attendee.map((text) => `<li>${escape(text)}</li>`).join("")}</ol></details>` : ""}
@@ -104,8 +122,8 @@ function renderGuide() {
         renderMenu();
     });
     element("use-environment")?.addEventListener("click", beginEnvironment);
-    element("order").querySelectorAll("[data-copy]").forEach((button) => {
-        button.addEventListener("click", () => copyPrompt(button.dataset.copy));
+    element("order").querySelectorAll("[data-run]").forEach((button) => {
+        button.addEventListener("click", () => runPrompt(Number(button.dataset.run)));
     });
     element("finish")?.addEventListener("click", async () => {
         if (state.starting) return;
@@ -125,17 +143,21 @@ function renderGuide() {
         }
     });
 }
-async function copyPrompt(index) {
-    const prompt = element(`prompt-${index}`);
-    const status = element("copy-status");
+async function runPrompt(index) {
+    if (state.sending || !state.selection) return;
+    state.sending = true;
+    const status = element("run-status");
+    const buttons = element("order").querySelectorAll("[data-run]");
+    buttons.forEach((button) => { button.disabled = true; });
+    status.textContent = "Sending to Copilot...";
     try {
-        if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
-        await navigator.clipboard.writeText(prompt.value);
-        status.textContent = "Copied. Paste into the Copilot conversation beside the diner and send when ready.";
+        await api("/api/run", { dish: state.selection.dish, index });
+        status.textContent = "Sent to this Copilot conversation. Its response appears in chat.";
     } catch (error) {
-        prompt.focus();
-        prompt.select();
-        status.textContent = `${error.message} The prompt is selected so you can copy it manually.`;
+        status.textContent = error.message;
+    } finally {
+        state.sending = false;
+        element("order").querySelectorAll("[data-run]").forEach((button) => { button.disabled = false; });
     }
 }
 function openDish(id, recipe) {
@@ -150,7 +172,7 @@ function openDish(id, recipe) {
 }
 function returnToOrder() {
     if (!state.order) return;
-    const dish = state.dishes.find((item) => item.recipe === state.order.recipe || item.localRecipe === state.order.recipe || item.variants.some((variant) => variant.recipe === state.order.recipe));
+    const dish = state.dishes.find((item) => belongsToDish(state.order, item));
     if (!dish) throw new Error("Order does not match the catalog.");
     state.path = state.order.path;
     openDish(dish.id, state.order.recipe);

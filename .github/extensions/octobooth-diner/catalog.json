@@ -32,7 +32,7 @@
       "description": "Give an agent application a custom tool of its own.",
       "recipe": "sdk",
       "practice": {
-        "intro": "Inspect the real bundled starter below, then paste this source-grounded prompt into the Copilot conversation beside the diner. This is a code walkthrough, not a running SDK agent. No editor or dependency installation is needed; executing the optional SDK sample is a separate activity.",
+        "intro": "Inspect the real bundled starter below, then select Run in Copilot for a source-grounded walkthrough in this conversation. This is a code walkthrough, not a running SDK agent. No editor or dependency installation is needed; executing the optional SDK sample is a separate activity.",
         "includeSource": true,
         "prompts": [
           {"label": "Walk through the SDK starter", "text": "Walk through the Python Copilot SDK starter included below. Explain define_tool, how create_session exposes the menu tool, and the difference between the application's tool and a chat prompt. Explain the permission implications of PermissionHandler.approve_all. Propose one small menu-tool improvement in chat without modifying files, installing dependencies, running code, or making an SDK request. Clearly distinguish what the source shows from behavior that would need execution to verify."}
