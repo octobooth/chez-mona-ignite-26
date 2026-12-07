@@ -373,6 +373,14 @@ main:has(> section.card, > section.menu) { justify-content: center; }
 
 /* Print: the receipt feeds out of a slot, then the rank stamp lands on it */
 .receipt-screen { display: grid; grid-template-columns: auto 1fr; gap: 56px; align-items: start; }
+.receipt-screen.canvas-receipt { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px; }
+.canvas-receipt > .slot { order: 1; width: min(280px, 100%); }
+.canvas-receipt .stamp { right: 8px; max-width: calc(100% - 16px); }
+@media (max-width: 600px) {
+  main:has(.canvas-receipt) { padding: 24px 16px; }
+  body:has(.canvas-receipt) .topbar { flex-wrap: wrap; gap: 12px; padding: 14px 16px; }
+  body:has(.canvas-receipt) .progress { flex-wrap: wrap; }
+}
 .slot { width: 280px; }
 .slot::before {
   content: "";

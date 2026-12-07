@@ -82,14 +82,22 @@ class Launcher:
     def print_receipt(self, dish_id: str, hints=None) -> dict:
         dish = self.dish(dish_id)
         hints = check_hints(hints, len(dish["quiz"]))
+        screen_only = self.config.public().get("canvas", False)
         with self.receipt_lock:
             counts = stats.summary(list(self.dishes), self.stats_path)
             number = sum(c["receipt"] for c in counts.values()) + 1
             course = (list(self.dishes).index(dish_id) + 1, len(self.dishes))
             check = receipt.Check(datetime.now(), hints, number, course)
-            job = printer.submit_usb(receipt.escpos(dish, check))
+            if screen_only:
+                image = receipt.png(dish, check)
+            else:
+                job = printer.submit_usb(receipt.escpos(dish, check))
             stats.record("receipt", dish_id, self.stats_path)
-        image = base64.b64encode(receipt.png(dish, check)).decode("ascii")
+        if not screen_only:
+            image = receipt.png(dish, check)
+        image = base64.b64encode(image).decode("ascii")
+        if screen_only:
+            return {"status": "rendered", "image": f"data:image/png;base64,{image}"}
         return {"status": "sent", "job": job, "image": f"data:image/png;base64,{image}"}
 
     def print_ticket(self, dish_id: str) -> dict:
@@ -98,6 +106,8 @@ class Launcher:
         return {"status": "sent", "job": job}
 
     def printer_status(self) -> dict:
+        if self.config.public().get("canvas", False):
+            return {"mode": "screen"}
         info = {"printer": "USB printer", "problems": []}
         try:
             info.update(printer.usb_status())

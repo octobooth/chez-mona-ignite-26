@@ -49,6 +49,7 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), se
     fetch: async (path, request) => {
       requests.push(path);
       if (path === "/api/copilot") return options.send(JSON.parse(request.body), request.headers);
+      if (path === "/api/print" && options.receipt) return options.receipt();
       return {
         ok: true,
         json: async () => path === "/api/labs"
@@ -292,4 +293,39 @@ test("receipt screen shows the printed check with the rank stamp", async () => {
   assert.match(page.elements.get("feed").innerHTML, /You earned<strong>Head chef<\/strong>/);
   assert.equal(page.elements.get("print-title").textContent, "Your receipt is on its way");
   assert.match(page.elements.get("print-body").innerHTML, /id="next">Next guest/);
+});
+
+test("canvas displays its receipt and rank without printer copy and resets for the next guest", async () => {
+  const image = "data:image/png;base64,receipt";
+  const page = await launcher(undefined, { canvas: true }, {
+    receipt: async () => ({ ok: true, json: async () => ({ status: "rendered", image }) }),
+  });
+  page.run("state.dish = state.dishes.fusilli; state.hints = [0, 1, 0]; renderWrap()");
+  page.click("chore-0");
+  await page.click("next");
+  assert.equal(page.elements.get("print-title").textContent, "Your receipt");
+  assert.match(page.elements.get("feed").innerHTML, /src="data:image\/png;base64,receipt"/);
+  assert.match(page.elements.get("feed").innerHTML, /Sous chef/);
+  assert.doesNotMatch(page.elements.get("print-body").innerHTML, /printer|print again|on its way/);
+  assert.equal(page.requests.filter(path => path === "/api/complete").length, 1);
+  assert.equal(page.requests.filter(path => path === "/api/print").length, 1);
+  assert.ok(!page.requests.includes("/api/printer"));
+  await page.click("next");
+  assert.equal(page.run("state.screen"), "menu");
+});
+
+test("canvas receipt errors stay truthful without offering a printer retry", async () => {
+  for (const result of [
+    { ok: false, json: async () => ({ error: "Cannot render receipt." }) },
+    { ok: true, json: async () => ({ status: "rendered" }) },
+  ]) {
+    const page = await launcher(undefined, { canvas: true }, { receipt: async () => result });
+    await page.run("state.dish = state.dishes.fusilli; state.hints = [0, 0, 0]; renderPrint()");
+    assert.equal(page.elements.get("print-title").textContent, "The receipt could not be displayed");
+    const body = page.elements.get("print-body").innerHTML;
+    assert.match(body, /Cannot render receipt|image was not generated/);
+    assert.doesNotMatch(body, /printer|print again/);
+    await page.click("next");
+    assert.equal(page.run("state.screen"), "menu");
+  }
 });
