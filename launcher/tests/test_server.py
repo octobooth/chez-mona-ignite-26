@@ -14,7 +14,7 @@ from PIL import Image
 
 from chez_mona import printer, stats
 from chez_mona.config import StationConfig
-from chez_mona.server import Launcher, make_server, parse_args
+from chez_mona.server import STATIC_DIR, Launcher, make_server, parse_args
 
 
 class FakeSessions:
@@ -96,6 +96,53 @@ class ServerTest(unittest.TestCase):
                 (16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48),
                 (64, 64), (96, 96), (128, 128), (256, 256),
             } <= icon.ico.sizes())
+
+    def test_static_assets_match_checkout(self):
+        javascript_types = (
+            "text/javascript; charset=utf-8",
+            "application/javascript; charset=utf-8",
+        )
+        assets = {
+            "app.css": ("text/css; charset=utf-8",),
+            "app.js": javascript_types,
+            "fridge.js": javascript_types,
+            "vendor/jsQR.js": javascript_types,
+            "steps/fusilli-fusion.png": ("image/png",),
+            "mona-chef.svg": ("image/svg+xml",),
+            "fonts/MonaSansVF.woff2": ("font/woff2",),
+            "fonts/MonaSansMonoVF.woff2": ("font/woff2",),
+            "fonts/OFL.txt": ("text/plain; charset=utf-8",),
+            "vendor/jsQR.LICENSE": ("application/octet-stream",),
+        }
+        for path, content_types in assets.items():
+            with self.subTest(path=path):
+                status, content_type, data = self.request("GET", f"/{path}")
+                self.assertEqual(status, 200)
+                self.assertIn(content_type, content_types)
+                self.assertEqual(data, (STATIC_DIR / path).read_bytes())
+
+    def test_response_headers(self):
+        for path, content_type in (
+            ("/app.css", "text/css; charset=utf-8"),
+            ("/api/labs", "application/json"),
+        ):
+            with self.subTest(path=path):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+                try:
+                    conn.request("GET", path)
+                    response = conn.getresponse()
+                    data = response.read()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get_all("Content-Type"), [content_type])
+                    self.assertEqual(response.headers.get_all("Content-Length"), [str(len(data))])
+                    self.assertEqual(response.headers.get_all("Cache-Control"), ["no-store"])
+                finally:
+                    conn.close()
+
+    def test_missing_asset_returns_json_not_found(self):
+        status, content_type, data = self.request("GET", "/steps/missing-guide.png")
+        self.assertEqual((status, content_type), (404, "application/json"))
+        self.assertEqual(json.loads(data), {"error": "Not found"})
 
     def test_rejects_other_hosts_and_traversal(self):
         self.assertEqual(self.request("GET", "/api/labs", headers={"Host": "evil.example"})[0], 403)
