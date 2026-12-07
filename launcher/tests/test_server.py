@@ -12,7 +12,7 @@ from unittest import mock
 
 from PIL import Image
 
-from chez_mona import printer, stats
+from chez_mona import printer, receipt, stats
 from chez_mona.config import StationConfig
 from chez_mona.server import STATIC_DIR, Launcher, make_server, parse_args
 
@@ -167,6 +167,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/print", {"dish": "fusilli", "hints": [0, 2, 1]})[0], 200)
         for hints in ([0, 0], [0, -1, 0], [0, 9, 0], [0, "1", 0], [True, 0, 0], "0,0,0"):
             self.assertEqual(self.request("POST", "/api/print", {"dish": "fusilli", "hints": hints})[0], 400, hints)
+
+    def test_prints_and_previews_a_receipt_without_qr(self):
+        with tempfile.TemporaryDirectory() as folder:
+            launcher = Launcher(StationConfig(), sessions=FakeSessions(), stats_path=Path(folder) / "events.jsonl")
+            for dish in launcher.content["dishes"]:
+                dish["receipt"].pop("qr")
+            with mock.patch.object(receipt, "qr_image", side_effect=AssertionError("Unexpected QR")), \
+                    mock.patch.object(printer, "submit_usb") as submit:
+                result = launcher.print_receipt("fusilli", [0, 0, 0])
+            self.assertEqual(result["status"], "sent")
+            self.assertTrue(result["image"].startswith("data:image/png;base64,"))
+            self.assertIn(b"PRICELESS", submit.call_args.args[0])
+            self.assertNotIn(receipt.QR_CAPTION.encode(), submit.call_args.args[0])
+            self.assertEqual(launcher.stats_today()["labs"][0]["receipt"], 1)
 
     def test_print_sends_ticket(self):
         result = json.loads(self.request("POST", "/api/ticket", {"dish": "soup"})[2])

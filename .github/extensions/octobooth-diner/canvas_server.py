@@ -1,63 +1,51 @@
-"""Mount the original launcher, with isolated local data and an optional QR setting."""
+"""Mount the original cooking station with isolated local data and no QR flow."""
 
 import argparse
 import json
-import os
 from pathlib import Path
-import secrets
 import signal
 import sys
+from urllib.parse import urlparse
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--launcher", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--role", choices=("station", "fridge"), default="station")
     args = parser.parse_args()
     sys.path.insert(0, str(args.launcher))
 
     from chez_mona.config import StationConfig
     from chez_mona.sdk_session import SdkSessions
-    from chez_mona.server import Handler, Launcher, LauncherServer
-
-    settings = args.data / "qr.json"
-    enabled = json.loads(settings.read_text())["enabled"] if settings.exists() else False
-    if type(enabled) is not bool:
-        raise ValueError("The station QR setting must be a boolean.")
-    control = os.environ.pop("CHEZ_MONA_CANVAS_CONTROL")
+    from chez_mona.server import Handler, Launcher, LauncherServer, STATIC_DIR
 
     class CanvasConfig(StationConfig):
-        qr_enabled = enabled
-
         def public(self):
-            return {**super().public(), "canvas": True, "qr_enabled": self.qr_enabled}
+            return {**super().public(), "canvas": True}
 
-    config = CanvasConfig(role=args.role)
+    config = CanvasConfig()
     launcher = Launcher(config, sessions=SdkSessions(guests_dir=args.data / "guests"),
                         stats_path=args.data / "events.jsonl")
+    for dish in launcher.content["dishes"]:
+        dish["receipt"].pop("qr")
 
     class CanvasHandler(Handler):
+        def _static(self, path):
+            target = (STATIC_DIR / path.lstrip("/")).resolve()
+            if target.name in ("fridge.html", "fridge.js", "jsQR.js"):
+                return self._json(404, {"error": "Not found"})
+            if path in ("", "/") or target == STATIC_DIR / "index.html":
+                page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+                page = page.replace('  <script src="/vendor/jsQR.js"></script>\n', "")
+                page = page.replace('      <p class="muted">Pick a dish without scanning.</p>\n', "")
+                return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            return super()._static(path)
+
         def do_POST(self):
-            if self.path != "/api/canvas/qr":
-                return super().do_POST()
-            length = min(int(self.headers.get("Content-Length") or 0), 1024)
-            raw = self.rfile.read(length)
-            if (not self._host_ok()
-                    or not secrets.compare_digest(self.headers.get("Authorization", ""), f"Bearer {control}")
-                    or self.headers.get("Content-Type") != "application/json"):
-                return self._json(403, {"error": "Forbidden"})
-            try:
-                body = json.loads(raw)
-                if not isinstance(body, dict) or type(body.get("enabled")) is not bool:
-                    raise ValueError("enabled must be a boolean")
-                temporary = settings.with_suffix(".tmp")
-                temporary.write_text(json.dumps({"enabled": body["enabled"]}))
-                temporary.replace(settings)
-                config.qr_enabled = body["enabled"]
-                return self._json(200, {"enabled": config.qr_enabled})
-            except (ValueError, OSError) as exc:
-                return self._json(400, {"error": str(exc)})
+            if urlparse(self.path).path == "/api/ticket":
+                self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 64 * 1024))
+                return self._json(404, {"error": "Not found"})
+            return super().do_POST()
 
     CanvasHandler.launcher = launcher
     server = LauncherServer(("127.0.0.1", 0), CanvasHandler)

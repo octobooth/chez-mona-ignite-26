@@ -8,17 +8,17 @@ Open the **Octobooth diner** canvas in Copilot. It lands on **Choose a lab**. Re
 
 The launcher needs an existing Python 3.12+ environment with the dependencies in [`launcher/pyproject.toml`](../../../launcher/pyproject.toml). The extension uses the `python` open input, then `CHEZ_MONA_PYTHON`, then `launcher/.venv`, then Python on PATH. It does not install dependencies. Follow the [original laptop setup](../../../launcher/docs/setup.md) for a configured booth machine.
 
-Optional open inputs are `station` (a short station name), `python` (an existing interpreter), and `role` (`station`, the default, or `fridge`). Local guest folders and counts are isolated under the Copilot data directory for this conversation and station. The original SDK starter and editor actions, local cleanup, printer handling, and completion counts run in the original Python backend.
+Optional open inputs are `station` (a short station name) and `python` (an existing interpreter). Local guest folders and counts are isolated under the Copilot data directory for this conversation and station. The original SDK starter and editor actions, local cleanup, printer handling, and completion counts run in the original Python backend.
 
-## Optional scanning
+## Direct selection
 
-QR scanning is off by default. Ask Copilot to enable or disable it with the canvas's `set_qr_experience` action. The choice is saved for this conversation's station. Enabling it reveals the original **Scan a ticket instead** control; it does not request the camera until that control is selected. Scanning opens the same lab as direct selection. Disabling it stops scanning and returns a scanning page to the menu without interrupting an open lab.
+The canvas uses direct dish selection only. It has no scanner, camera request, QR toggle, or fridge ticket route. The original completion and receipt flow remains, with no QR code or scan caption on canvas-issued receipts.
 
-The ordinary website retains its scan-first default. Fridge ticket printing and receipt printing are independent of the canvas's scanning setting.
+The standalone website retains its scan-first default, fridge tickets, and receipt QR codes.
 
 ## Original prerequisites
 
-The Fried Chicken lab uses the original **Open in VS Code** action and requires VS Code. Optional sample execution still requires the SDK sample's dependencies and authentication; opening the canvas does not run it. Linked GitHub examples may require access or sign-in. USB receipt/ticket printing requires the supported booth hardware; printer errors remain visible, and **Next guest** still works. See the [booth guide](../../../launcher/docs/run-booth.md).
+The Fried Chicken lab uses the original **Open in VS Code** action and requires VS Code. Optional sample execution still requires the SDK sample's dependencies and authentication; opening the canvas does not run it. Linked GitHub examples may require access or sign-in. USB receipt printing requires the supported booth hardware; printer errors remain visible, and **Next guest** still works. See the [booth guide](../../../launcher/docs/run-booth.md).
 
 ## Packaging
 

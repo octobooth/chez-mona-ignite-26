@@ -71,52 +71,18 @@ async function launcher(getUserMedia = async () => ({ getTracks: () => [] }), se
 test("canvas starts and resets at the original chooser without requesting a camera", async () => {
   let requests = 0;
   const page = await launcher(async () => { requests++; return { getTracks: () => [] }; },
-    { canvas: true, qr_enabled: false });
+    { canvas: true, qr_enabled: true });
   assert.equal(page.run("state.screen"), "menu");
   assert.equal(page.elements.get("app").querySelectorAll(".menu-item").length, 4);
   assert.doesNotMatch(page.elements.get("app").innerHTML, /back-to-scan/);
   page.run("renderScan()");
+  await page.run("scanner.start({}, {})");
+  page.run("scanner.found('fusilli')");
   assert.equal(page.run("state.screen"), "menu");
   page.run("renderIntro('fusilli')");
   await page.run("endLab()");
   assert.equal(page.run("state.screen"), "menu");
   assert.equal(requests, 0);
-});
-
-test("canvas scanning is opt-in and disabling it stops a pending camera request", async () => {
-  let requests = 0;
-  let stops = 0;
-  let resolveCamera;
-  const settings = { canvas: true, qr_enabled: false };
-  const page = await launcher(() => {
-    requests++;
-    return new Promise((resolve) => { resolveCamera = resolve; });
-  }, settings);
-  settings.qr_enabled = true;
-  await page.run("refreshCanvasQr()");
-  assert.equal(requests, 0, "enabling scanning must not open the camera");
-  page.click("back-to-scan");
-  assert.equal(requests, 1);
-  settings.qr_enabled = false;
-  await page.run("refreshCanvasQr()");
-  resolveCamera({ getTracks: () => [{ stop() { stops++; } }] });
-  await settle();
-  assert.equal(page.run("state.screen"), "menu");
-  assert.equal(stops, 1);
-  assert.doesNotMatch(page.elements.get("app").innerHTML, /back-to-scan/);
-});
-
-test("enabled canvas scanning and direct selection open identical original lab intros", async () => {
-  const page = await launcher(undefined, { canvas: true, qr_enabled: true });
-  assert.equal(page.run("state.screen"), "menu");
-  for (const dish of content.dishes) {
-    page.run(`renderMenu(); app.querySelectorAll(".menu-item").find(b => b.dataset.dish === ${JSON.stringify(dish.id)}).handlers.click()`);
-    const manual = page.elements.get("app").innerHTML;
-    page.run(`renderScan(); scanner.found(${JSON.stringify(dish.id)})`);
-    assert.equal(page.elements.get("app").innerHTML, manual);
-    await page.run("endLab()");
-    assert.equal(page.run("state.screen"), "menu");
-  }
 });
 
 test("visible picker lists every lab and opens the same intro as scanning", async () => {

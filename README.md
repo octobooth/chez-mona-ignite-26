@@ -1,6 +1,6 @@
 # Octobooth diner
 
-The original Chez Mona app, available as a native Copilot canvas with its four recipes and optional QR scanning. See [running the canvas](.github/extensions/octobooth-diner/README.md).
+The original Chez Mona app, available as a native Copilot canvas with its four recipes and direct dish selection, without QR codes. See [running the canvas](.github/extensions/octobooth-diner/README.md).
 
 This public repository is an independent copy of [madebygps/chez-mona-ignite-26](https://github.com/madebygps/chez-mona-ignite-26). Chez Mona's original launcher, SDK starter, assets, attribution, and bundled licenses remain in their existing locations.
 

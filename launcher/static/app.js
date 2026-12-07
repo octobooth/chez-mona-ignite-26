@@ -159,6 +159,7 @@ const scanner = {
   // Each start or stop bumps the generation, so a start that is still waiting
   // for the camera gives up instead of leaving a second stream running.
   async start(video, message) {
+    if (state.station.canvas) return;
     const generation = ++this.generation;
     this.video = video;
     let stream;
@@ -210,6 +211,7 @@ const scanner = {
   },
 
   found(raw) {
+    if (state.station.canvas) return;
     const code = raw.trim().toLowerCase().replace(/[\s_]+/g, "-");
     const now = Date.now();
     if (code === this.lastCode && now - this.lastAt < SCAN_COOLDOWN_MS) return;
@@ -615,18 +617,7 @@ window.addEventListener("keydown", (event) => {
 // ---------- boot ----------
 
 function qrEnabled() {
-  return !state.station.canvas || state.station.qr_enabled === true;
-}
-
-async function refreshCanvasQr() {
-  try {
-    const data = await api("/api/labs");
-    if (state.station.qr_enabled === data.station.qr_enabled) return;
-    state.station.qr_enabled = data.station.qr_enabled;
-    if (state.screen === "menu" || state.screen === "scan" && !qrEnabled()) renderMenu();
-  } catch (error) {
-    console.warn("Could not refresh the canvas QR setting:", error);
-  }
+  return !state.station.canvas;
 }
 
 (async () => {
@@ -636,7 +627,6 @@ async function refreshCanvasQr() {
     state.station = data.station;
     if (state.station.canvas) {
       document.getElementById("staff-scan").textContent = "Back to menu";
-      setInterval(refreshCanvasQr, 2000);
     }
     await endLab();
   } catch (error) {

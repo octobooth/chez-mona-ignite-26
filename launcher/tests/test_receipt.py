@@ -1,5 +1,7 @@
 import unittest
+from copy import deepcopy
 from datetime import datetime
+from unittest import mock
 
 from PIL import Image
 
@@ -22,6 +24,20 @@ def printed_lines(items, width):
 
 
 class ReceiptTest(unittest.TestCase):
+    def test_receipt_without_qr_keeps_the_original_check(self):
+        dish = deepcopy(DISHES["fusilli"])
+        del dish["receipt"]["qr"]
+        check = receipt.Check(AT, [0, 0, 0], 1, (1, 4))
+        items = receipt.layout(dish, check)
+        self.assertFalse(any(isinstance(item, receipt.Qr) for item in items))
+        self.assertNotIn(receipt.QR_CAPTION, [item.text for item in items if isinstance(item, receipt.Line)])
+        self.assertIn(("RANK", "HEAD CHEF"), [(item.left, item.right) for item in items if isinstance(item, receipt.Row)])
+        with mock.patch.object(receipt, "qr_image", side_effect=AssertionError("Unexpected QR")):
+            data = receipt.escpos(dish, check)
+            self.assertIn(b"MERCI, CHEF!", data)
+            self.assertIn(b"PRICELESS", data)
+            self.assertTrue(receipt.png(dish, check).startswith(b"\x89PNG"))
+
     def test_escpos_frame(self):
         for width in (384, 576):
             data = receipt.escpos(DISHES["dip"], receipt.Check(AT, [0, 1]), width)
