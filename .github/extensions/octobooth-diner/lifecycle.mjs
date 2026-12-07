@@ -111,6 +111,11 @@ export class Kitchen {
         try {
             const result = await this.adapter.ready(row, settings);
             this.guard();
+            const currentSettings = this.store.get("event");
+            if (!currentSettings?.enabled || Date.now() > Date.parse(currentSettings.eventEnd)) {
+                this.store.update(row.id, { state: "ready", client: null });
+                throw Object.assign(new Error("The booth host paused this station or the event ended before assignment. No environment was handed out."), { code: "ASSIGNMENT_PAUSED" });
+            }
             if (!result.ready) throw new Error(`Environment is not usable: ${result.reason}`);
             if (JSON.stringify(result.resources) !== JSON.stringify(row.resources)) {
                 throw new Error("The reserved environment changed after preparation; it has been withheld.");
@@ -120,6 +125,7 @@ export class Kitchen {
             return this.store.find(row.id);
         } catch (error) {
             this.guard();
+            if (error.code === "ASSIGNMENT_PAUSED") throw error;
             this.store.update(row.id, { state: "quarantined", error: error.message, client: null });
             this.report(`${row.id}: ${error.message}`);
             throw new Error("The kitchen needs the booth host's attention. This environment was not handed out.");
@@ -140,11 +146,19 @@ export class Kitchen {
         const row = this.store.find(id);
         if (!row || row.state !== "retired" || reviewed !== true) throw new Error("Teardown requires an exact retired order and explicit review.");
         if (Date.now() < row.retainUntil) throw new Error("Retention lasts until seven days after the event. Retirement never implies immediate deletion.");
+        if (this.busy || this.store.list().some((item) => ["creating", "checking", "deleting"].includes(item.state))) {
+            throw new Error("Wait for the station's current operation before teardown.");
+        }
         this.store.update(id, { state: "deleting" });
         try {
-            await this.adapter.remove(row, this.store.get("event"));
+            const result = await this.adapter.remove(row, this.store.get("event"));
             this.guard();
+            if (result?.pending) {
+                this.store.update(id, { state: "retired" });
+                return { id, ...result };
+            }
             this.store.update(id, { state: "deleted" });
+            return { id, deleted: true };
         } catch (error) {
             this.guard();
             this.store.update(id, { state: "quarantined", error: error.message });

@@ -18,7 +18,7 @@ Fried Chicken displays the real bundled Python starter read-only and includes th
 
 ## Event and station configuration
 
-Staff use the native `configure_event` action. Supply the actual event end, account, owner, existing provisioner checkout, per-recipe reserve counts, resource budget, readiness deadline, and QR choice. Configuration is persisted and leaves provisioning paused. The separate `set_kitchen_enabled` action starts actual creation and must only be used after approval for those resources and costs. Pausing prevents new jobs; it does not cancel a running adapter.
+Staff use the native `configure_event` action. Supply the actual event end, account, owner, existing provisioner checkout, per-recipe reserve counts, resource budget, readiness deadline, and QR choice. Configuration is persisted and leaves provisioning paused. The separate `set_kitchen_enabled` action starts actual creation and must only be used after approval for those resources and costs. Pausing prevents new jobs and withholds an assignment still being checked; it does not cancel a running preparation adapter.
 
 ```json
 {
@@ -62,12 +62,20 @@ State is stored outside the repository at `$COPILOT_HOME/octobooth-diner/<statio
 
 Used environments never become reserves again. **Finish this order** retires the environment permanently and schedules fresh reserves within the budget. Retired work stays retained. Interrupted creation, assignment validation, or deletion is quarantined for operator review, never blindly retried. A resource whose creation cannot be confirmed requires manual reconciliation against that exact order's log, not account-wide cleanup.
 
-`retire_order` removes an exact recorded environment from circulation. `teardown_order` additionally requires explicit review, separate authorization, and expiry of the retention deadline (seven days after event end). It deletes only the recorded repository IDs, their booth-owned Codespaces, and that order's local folder. It never invokes the upstream `--cleanup`, an account-wide sweep, or a reset/reuse operation. Partial deletion is quarantined rather than replayed. A shorter transient-attendee retention policy requires a separate product decision.
+`retire_order` removes an exact recorded environment from circulation. `teardown_order` additionally requires explicit review, separate authorization, and expiry of the retention deadline (seven days after event end). For remote resources it runs only an exact-event, exact-repository preview through a committed snapshot of the provisioner's [reviewed cleanup engine](https://github.com/octobooth/repo-setup-scripts#cleaning-up). The result includes eligibility, retained reasons, and the control repository's workflow link. It never passes `--execute`, deletes remote repositories/Codespaces, or dispatches a workflow. Even eligible resources stay retired and count against the budget; a preview is not deletion. Staff perform the established reviewed workflow separately, including reconciling its actual results and any retained Codespaces. Partial or unconfirmed external cleanup requires manual reconciliation; the diner does not free capacity based on a missing repository or a preview.
+
+The cleanup control repository is `octobooth/repo-setup-scripts` for Octobooth and `OWNER/demo-cleanup` for a personal owner. Set `cleanupControlRepo` explicitly for other organizations. The provisioner checkout must include `scripts/event-cleanup.mjs`. The registry must associate exact repository IDs and names with the event, and its designated DevRel/DRI approval must satisfy the upstream post-retention review rules. Missing registry, permissions, or approval retains resources with an actionable result. The diner never registers event scope or grants its own approval.
+
+For a local-only SDK order, authorized teardown deletes only that recorded order's local folder after retention and review. It does not touch the bundled source starter or other orders. No path resets or recycles attendee work. A shorter transient-attendee retention policy requires a separate product decision.
 
 To stop a worker after pausing and waiting for in-flight work, inspect its exact PID in the private `endpoint.json` and terminate that PID. Do not use name-based process killing. Never publish this state directory, endpoint credentials, logs, or attendee work.
 
 ## Validation
 
 Run `node --test .github/extensions/octobooth-diner/tests/*.test.mjs`. Tests use temporary isolated state and injected fake GitHub/adapter responses; the local SDK copy test uses the real bundled starter. No test creates or deletes live GitHub resources, installs software, or provisions Codespaces.
+
+For a safe team walkthrough, open a new station ID, leave provisioning paused, and keep `qrEnabled: false`. All five guides and the adjacent-chat prompts work without environments. Enable QR only for an event that wants tickets; camera permission is requested only after selecting **Scan my ticket**. To finish reading, use **Back to the menu**. To release an assigned environment, use **Finish this order**; closing the canvas or going back to the menu does not retire it. Staff can inspect or retire the exact order through native actions. Never use a real booth station for rehearsals.
+
+Before using remote labs at an event, rehearse the selected recipes with the approved booth account, provisioner revision, entitlements, budget and event registry. Isolated checks do not prove live agent completion, SDK execution, physical camera/printing behavior, or a Windows PowerShell run. The independent Python launcher requires its own [setup](../../../launcher/docs/setup.md); those dependencies are not needed to browse the canvas.
 
 The canvas uses the existing Mona asset and fonts. Keep their [font license](../../../launcher/static/fonts/OFL.txt) and [jsQR license](../../../launcher/static/vendor/jsQR.LICENSE) with the original assets. Source attribution: [madebygps/chez-mona-ignite-26](https://github.com/madebygps/chez-mona-ignite-26).

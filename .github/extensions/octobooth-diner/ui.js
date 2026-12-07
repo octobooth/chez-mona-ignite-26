@@ -4,9 +4,16 @@ const access = new URLSearchParams(location.hash.slice(1)).get("access") || sess
 if (access) sessionStorage.setItem("diner-access", access);
 if (location.hash) history.replaceState(null, "", "/");
 let client;
+let refreshVersion = 0;
 const state = { dishes: [], path: "attendee", selection: null, order: null, environmentEnabled: false, sdkSource: "", qrEnabled: false, stream: null, generation: 0, starting: false };
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const notify = (message) => { element("notice").textContent = message; element("notice").hidden = !message; };
+const notify = (message) => {
+    const notice = element("notice");
+    const changed = notice.textContent !== message;
+    notice.textContent = message;
+    notice.hidden = !message;
+    if (message && changed) notice.scrollIntoView({ block: "nearest" });
+};
 async function api(path, body) {
     const response = await fetch(path, {
         method: body === undefined ? "GET" : "POST",
@@ -98,15 +105,21 @@ function renderGuide() {
         button.addEventListener("click", () => copyPrompt(button.dataset.copy));
     });
     element("finish")?.addEventListener("click", async () => {
-        const button = element("finish");
-        button.disabled = true;
+        if (state.starting) return;
+        state.starting = true;
+        refreshVersion++;
+        element("order").querySelectorAll("button").forEach((item) => { item.disabled = true; });
         try {
             await api("/api/finish", { id: order.id, client });
             state.order = null;
             state.selection = null;
             notify("");
             renderMenu();
-        } catch (error) { notify(error.message); button.disabled = false; }
+        } catch (error) { notify(error.message); }
+        finally {
+            state.starting = false;
+            if (state.selection) renderGuide();
+        }
     });
 }
 async function copyPrompt(index) {
@@ -142,6 +155,7 @@ function returnToOrder() {
 async function beginEnvironment() {
     if (state.starting || state.order || !state.selection) return;
     state.starting = true;
+    refreshVersion++;
     notify("");
     element("order").querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
@@ -160,6 +174,7 @@ function decodeTicket(raw) {
 async function startCamera() {
     if (!state.qrEnabled || state.selection || state.path !== "attendee") return;
     stopCamera();
+    element("camera-notice").textContent = "";
     const generation = state.generation;
     let stream;
     try {
@@ -210,7 +225,14 @@ element("camera").addEventListener("click", startCamera);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
 window.addEventListener("pagehide", stopCamera);
 async function refresh() {
-    const data = await api("/api/menu");
+    const version = ++refreshVersion;
+    let data;
+    try { data = await api("/api/menu"); }
+    catch (error) {
+        if (version !== refreshVersion || state.starting) return;
+        throw error;
+    }
+    if (version !== refreshVersion || state.starting) return;
     const first = !state.dishes.length;
     const orderChanged = state.order?.id !== data.order?.id;
     const availabilityChanged = state.environmentEnabled !== data.environmentEnabled;

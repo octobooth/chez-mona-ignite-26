@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -84,6 +84,21 @@ export class Provisioner {
         const pages = await this.api(endpoint, ["--paginate", "--slurp"]);
         return pages.flat();
     }
+    async snapshot(checkoutPath, workspace) {
+        const checkout = resolve(checkoutPath);
+        const origin = await this.run("git", ["-C", checkout, "remote", "get-url", "origin"]);
+        if (!/^(https:\/\/github\.com\/|git@github\.com:)octobooth\/repo-setup-scripts(?:\.git)?$/.test(origin)) {
+            throw new Error("provisionerPath must be a checkout of octobooth/repo-setup-scripts, not the old launcher repository.");
+        }
+        const revision = await this.run("git", ["-C", checkout, "rev-parse", "HEAD"]);
+        const snapshot = join(workspace, "provisioner");
+        mkdirSync(snapshot, { recursive: true });
+        const archive = join(workspace, "provisioner.tar");
+        await this.run("git", ["-C", checkout, "archive", "--format=tar", `--output=${archive}`, revision]);
+        await this.run("tar", ["-xf", archive, "-C", snapshot]);
+        rmSync(archive);
+        return { snapshot, revision };
+    }
     async create(row, settings, save) {
         const recipe = this.recipes[row.recipe];
         const workspace = join(this.dir, "orders", row.id);
@@ -99,18 +114,7 @@ export class Provisioner {
             return;
         }
         await this.identity(settings);
-        const checkout = resolve(settings.provisionerPath);
-        const origin = await this.run("git", ["-C", checkout, "remote", "get-url", "origin"]);
-        if (!/^(https:\/\/github\.com\/|git@github\.com:)octobooth\/repo-setup-scripts(?:\.git)?$/.test(origin)) {
-            throw new Error("provisionerPath must be a checkout of octobooth/repo-setup-scripts, not the old launcher repository.");
-        }
-        const revision = await this.run("git", ["-C", checkout, "rev-parse", "HEAD"]);
-        const snapshot = join(workspace, "provisioner");
-        mkdirSync(snapshot);
-        const archive = join(workspace, "provisioner.tar");
-        await this.run("git", ["-C", checkout, "archive", "--format=tar", `--output=${archive}`, revision]);
-        await this.run("tar", ["-xf", archive, "-C", snapshot]);
-        rmSync(archive);
+        const { snapshot, revision } = await this.snapshot(settings.provisionerPath, workspace);
         const configPath = join(snapshot, "config.json");
         const config = JSON.parse(readFileSync(configPath, "utf8"));
         const resources = [];
@@ -140,7 +144,7 @@ export class Provisioner {
                 onOutput: (text) => {
                     log(text);
                     lines += text;
-                    const match = lines.match(/Creating repository: ([\w.-]+\/[\w.-]+)/);
+                    const match = lines.match(/Creating repository: ([\w.-]+\/[\w.-]+)[ \t]*\r?\n/);
                     if (match && !resource.repo) {
                         const repo = match[1];
                         if (!repo.startsWith(`${settings.owner}/${prefix}-`)) throw new Error("Provisioner returned an unexpected repository identity.");
@@ -252,7 +256,17 @@ export class Provisioner {
         return { ready: true, resources };
     }
     async remove(row, settings) {
-        if (row.resources.some((r) => r.kind === "remote")) await this.identity(settings);
+        const folder = join(this.dir, "orders", row.id);
+        if (!/^[a-f0-9-]{36}$/.test(row.id) || !resolve(folder).startsWith(join(this.dir, "orders") + sep)) throw new Error("Invalid owned workspace.");
+        let cleanupScript;
+        const previews = [];
+        const controlRepo = settings.cleanupControlRepo || (settings.owner?.toLowerCase() === "octobooth"
+            ? "octobooth/repo-setup-scripts"
+            : settings.owner?.toLowerCase() === settings.account?.toLowerCase() ? `${settings.owner}/demo-cleanup` : null);
+        if (row.resources.some((r) => r.kind === "remote")) {
+            if (!controlRepo) throw new Error("Set cleanupControlRepo for this organization's reviewed cleanup workflow.");
+            await this.identity(settings);
+        }
         for (const resource of row.resources) {
             if (resource.kind !== "remote") continue;
             if (!resource.repo || !resource.repositoryId) throw new Error("Unconfirmed remote ownership. Reconcile this exact order manually; broad cleanup is forbidden.");
@@ -260,20 +274,26 @@ export class Provisioner {
                 !resource.repo.startsWith(`${resource.owner}/${resource.prefix}-`)) throw new Error("Resource ownership does not match this station.");
             const repo = await this.api(`repos/${resource.repo}`);
             if (repo.id !== resource.repositoryId) throw new Error("Repository identity changed; refusing teardown.");
-            // Discover even partially prepared Codespaces, but only inside the recorded repository.
-            if (resource.config.workflow === "issue_and_codespace") {
-                const spaces = await this.api(`repos/${resource.repo}/codespaces`);
-                for (const space of spaces.codespaces) {
-                    if (space.repository?.id !== resource.repositoryId || space.owner?.login.toLowerCase() !== resource.account.toLowerCase()) {
-                        throw new Error("Codespace ownership does not match the recorded environment.");
-                    }
-                    await this.run("gh", ["codespace", "delete", "--codespace", space.name, "--force"]);
-                }
+            if (!cleanupScript) {
+                mkdirSync(folder, { recursive: true, mode: 0o700 });
+                const { snapshot } = await this.snapshot(settings.provisionerPath, mkdtempSync(join(folder, "cleanup-")));
+                cleanupScript = join(snapshot, "scripts", "event-cleanup.mjs");
+                if (!existsSync(cleanupScript)) throw new Error("Update the provisioner checkout to a revision with scripts/event-cleanup.mjs. Remote teardown requires reviewed event scope.");
             }
-            await this.run("gh", ["repo", "delete", resource.repo, "--yes"]);
+            const cleanupArgs = [cleanupScript, "--control-repo", controlRepo, "--owner", resource.owner, "--event", row.event, "--repo", resource.repo, "--json"];
+            const preview = JSON.parse(await this.run("node", cleanupArgs));
+            if (preview.error) throw new Error(`Reviewed cleanup preview failed for ${resource.repo}: ${preview.error}`);
+            previews.push({
+                repo: resource.repo, id: resource.repositoryId, event: row.event,
+                eligible: Boolean(preview.eligible?.some((item) => item.repo === resource.repo && item.id === resource.repositoryId)),
+                reason: preview.retained?.find((item) => item.repo === resource.repo)?.reason,
+                manifestHash: preview.manifestHash,
+            });
         }
-        const folder = join(this.dir, "orders", row.id);
-        if (!/^[a-f0-9-]{36}$/.test(row.id) || !resolve(folder).startsWith(join(this.dir, "orders") + sep)) throw new Error("Invalid owned workspace.");
+        if (previews.length) return {
+            pending: true, deleted: false, previews, workflowUrl: `https://github.com/${controlRepo}/actions`,
+            message: "Preview only. This order remains retired and retained. Use the established reviewed cleanup workflow; the diner does not delete remote resources or dispatch cleanup. Codespaces and local artifacts remain untouched.",
+        };
         if (existsSync(folder)) rmSync(folder, { recursive: true });
     }
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Provisioner, scriptCommand } from "../provisioner.mjs";
@@ -34,7 +34,11 @@ for (const recipe of ["delivery", "soup"]) test(`${recipe} uses a committed adap
             assert.equal(entry.pages, true);
             if (recipe === "delivery") assert.equal(entry.stack, undefined);
             assert.equal(options.env.DEMO_NO_BROWSER, "1");
-            options.onOutput(`Creating repository: octobooth/${entry.repo_base_name}-abcd\n`);
+            options.onOutput(`Creating repository: octobooth/${entry.repo_base_name}-ab`);
+            assert.equal(recorded[0].repo, undefined);
+            options.onOutput("cd\r");
+            assert.equal(recorded[0].repo, undefined);
+            options.onOutput("\n");
             assert.equal(recorded[0].repo, `octobooth/${entry.repo_base_name}-abcd`);
             assert.equal(recorded[0].repositoryId, undefined);
             return "";
@@ -57,6 +61,58 @@ for (const recipe of ["delivery", "soup"]) test(`${recipe} uses a committed adap
     assert.ok(!calls.some((call) => call.args.includes("--cleanup") || call.args.includes("-Cleanup")));
     assert.equal(sourceConfig.repos[0].workflow, workflow);
     if (recipe === "soup") assert.equal(calls.filter((call) => call.args[0] === "workflow" && call.args[1] === "disable").length, 1);
+});
+
+test("remote teardown previews only recorded resources and never executes or dispatches deletion", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "diner-cleanup-"));
+    t.after(() => rmSync(dir, { recursive: true }));
+    const row = { id: "01234567-aaaa-bbbb-cccc-123456789012", event: "event", resources: [{
+        kind: "remote", repo: "octobooth/diner-test-abcd", repositoryId: 7, prefix: "diner-test",
+        account: "booth", owner: "octobooth", config: { workflow: "repo_only" },
+    }] };
+    const calls = [];
+    let eligible = false;
+    const run = async (binary, args) => {
+        calls.push({ binary, args });
+        if (binary === "gh" && args[1] === "user") return "booth";
+        if (binary === "gh" && args[1] === "repos/octobooth/diner-test-abcd") return JSON.stringify({ id: 7 });
+        if (binary === "git" && args.includes("get-url")) return "https://github.com/octobooth/repo-setup-scripts.git";
+        if (binary === "git" && args.includes("rev-parse")) return "a".repeat(40);
+        if (binary === "git" && args.includes("archive")) {
+            writeFileSync(args.find((arg) => arg.startsWith("--output=")).slice(9), "");
+            return "";
+        }
+        if (binary === "tar") {
+            const scripts = join(args.at(-1), "scripts");
+            mkdirSync(scripts, { recursive: true });
+            writeFileSync(join(scripts, "event-cleanup.mjs"), "// offline fixture\n");
+            return "";
+        }
+        if (binary === "node") {
+            assert.equal(args[args.indexOf("--repo") + 1], row.resources[0].repo);
+            assert.equal(args[args.indexOf("--event") + 1], "event");
+            assert.equal(args[args.indexOf("--control-repo") + 1], "octobooth/repo-setup-scripts");
+            assert.ok(!args.includes("--execute"));
+            return JSON.stringify({ manifestHash: "reviewed-hash", error: null,
+                eligible: eligible ? [{ repo: row.resources[0].repo, id: 7 }] : [],
+                retained: [{ repo: row.resources[0].repo, reason: "Missing current designated approval." }] });
+        }
+        throw new Error(`Unexpected command ${binary} ${args}`);
+    };
+    const adapter = new Provisioner(dir, catalog.recipes, run);
+    const settings = { account: "booth", owner: "octobooth", provisionerPath: "/checkout" };
+    const retained = await adapter.remove(row, settings);
+    assert.equal(retained.deleted, false);
+    assert.equal(retained.pending, true);
+    assert.match(retained.previews[0].reason, /Missing current designated approval/);
+    assert.equal(retained.previews[0].eligible, false);
+    assert.ok(!calls.some((call) => call.args.includes("--execute")));
+    eligible = true;
+    const reviewed = await adapter.remove(row, settings);
+    assert.equal(reviewed.previews[0].eligible, true);
+    assert.equal(reviewed.deleted, false);
+    assert.equal(calls.filter((call) => call.args.includes("--execute")).length, 0);
+    assert.ok(!calls.some((call) => call.binary === "gh" && call.args.includes("delete")));
 });
 
 test("PowerShell uses literal argument vectors and no clone", () => {

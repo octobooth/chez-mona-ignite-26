@@ -80,6 +80,7 @@ export function validateSettings(input, recipes) {
     if (!Number.isInteger(input.maxResources) || input.maxResources < 1) throw new Error("Choose an explicit positive resource budget.");
     if (!Number.isInteger(input.readinessMinutes) || input.readinessMinutes < 1) throw new Error("Choose an explicit readiness deadline in minutes.");
     if (!Number.isFinite(Date.parse(input.eventEnd))) throw new Error("Set the event end date (ISO 8601).");
+    if (input.cleanupControlRepo !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(input.cleanupControlRepo)) throw new Error("cleanupControlRepo must be an owner/repository name.");
     if (!input.reserve || typeof input.reserve !== "object" || Array.isArray(input.reserve)) throw new Error("Set per-recipe reserve targets.");
     let required = 0;
     for (const [key, target] of Object.entries(input.reserve)) {

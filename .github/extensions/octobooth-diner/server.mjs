@@ -131,8 +131,7 @@ export async function startStation(dir, station, { adapter, polling = true } = {
                 return send(res, 200, { retired: body.id });
             }
             if (url.pathname === "/staff/teardown") {
-                await kitchen.teardown(body.id, body.reviewed);
-                return send(res, 200, { deleted: body.id });
+                return send(res, 200, await kitchen.teardown(body.id, body.reviewed));
             }
             return send(res, 404, { error: "Not found." });
         } catch (error) {

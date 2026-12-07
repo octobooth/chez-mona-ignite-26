@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { catalog } from "../server.mjs";
 
-function renderer({ qrEnabled = false, media, startError, clipboard } = {}) {
+function renderer({ qrEnabled = false, media, startError, clipboard, fetchHook } = {}) {
     const elements = new Map();
     const get = (id) => {
         if (!elements.has(id)) elements.set(id, {
@@ -27,6 +27,8 @@ function renderer({ qrEnabled = false, media, startError, clipboard } = {}) {
         setInterval() {}, setTimeout() {}, requestAnimationFrame() {},
         fetch: async (path, options) => {
             requests.push({ path, options });
+            const overridden = fetchHook?.(path, options, structuredClone(menu));
+            if (overridden) return overridden;
             if (startError && path.startsWith("/api/start")) return { ok: false, json: async () => ({ error: startError }) };
             return { ok: true, json: async () => path === "/api/menu" ? menu : {
                 id: "order", recipe: "sdk", path: "attendee", resources: [],
@@ -50,6 +52,34 @@ test("QR-disabled mode never requests a camera and opens the guide without alloc
     assert.match(ui.get("order").innerHTML, /Try it in Copilot/);
     assert.doesNotMatch(ui.get("order").innerHTML, /Open in VS Code|Create a local starter/);
     assert.match(ui.get("order").innerHTML, /id="use-environment" disabled/);
+});
+
+test("late menu polling cannot erase a started order or resurrect a finished order", async () => {
+    let release;
+    let delayMenu = false;
+    const ui = renderer({ fetchHook: (path, options, menu) => {
+        if (path === "/api/menu" && delayMenu) {
+            delayMenu = false;
+            return new Promise((resolve) => { release = () => resolve({ ok: true, json: async () => menu }); });
+        }
+    } });
+    await ui.eval("refresh()");
+    ui.eval("openDish('fried-chicken')");
+    delayMenu = true;
+    const beforeStart = ui.eval("refresh()");
+    await ui.eval("beginEnvironment()");
+    release();
+    await beforeStart;
+    assert.equal(ui.eval("state.order.id"), "order");
+
+    ui.setMenu({ order: { id: "order", recipe: "sdk", path: "attendee", resources: [] } });
+    delayMenu = true;
+    const beforeFinish = ui.eval("refresh()");
+    await ui.get("finish").handlers.click();
+    release();
+    await beforeFinish;
+    assert.equal(ui.eval("state.order"), null);
+    assert.equal(ui.eval("state.selection"), null);
 });
 
 test("environment creation is a separate explicit action, with errors kept visible", async () => {
@@ -86,7 +116,7 @@ test("all five guides and staff variations remain browsable while paused and sur
             if (path === "staff") {
                 for (const variant of dish.variants) {
                     ui.eval(`openDish('${dish.id}', '${variant.recipe}')`);
-                    assert.ok(ui.get("order").innerHTML.includes(variant.label.replace("&", "&amp;")));
+                    assert.ok(ui.get("order").innerHTML.includes(variant.label.replaceAll("&", "&amp;")));
                 }
             }
         }
@@ -176,4 +206,22 @@ test("disabling QR while camera permission is pending stops the returned stream"
     await pending;
     assert.equal(stopped, 1);
     assert.equal(ui.get("scan").hidden, true);
+});
+
+test("a decoded ticket opens the identical guide as direct selection without assigning an environment", async () => {
+    let stopped = 0;
+    const ui = renderer({ qrEnabled: true, media: async () => ({ getTracks: () => [{ stop: () => stopped++ }] }) });
+    await ui.eval("refresh()");
+    ui.eval("openDish('soup')");
+    const direct = ui.get("order").innerHTML;
+    ui.get("back-menu").handlers.click();
+    Object.assign(ui.get("video"), { readyState: 2, videoWidth: 100, videoHeight: 100 });
+    ui.context.document.createElement = () => ({ getContext: () => ({
+        drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    }) });
+    ui.context.jsQR = () => ({ data: "soup" });
+    await ui.eval("startCamera()");
+    assert.equal(ui.get("order").innerHTML, direct);
+    assert.equal(stopped, 1);
+    assert.equal(ui.requests.filter((r) => r.options?.method === "POST").length, 0);
 });

@@ -125,6 +125,19 @@ test("SDK preparation creates fresh real copies and detects modifications", asyn
     assert.equal((await adapter.ready(store.find(next.id), settings)).resources[0].digest, before.resources[0].digest);
 });
 
+test("remote cleanup preview leaves work retired and counted against the resource budget", async (t) => {
+    const { store, kitchen, settings } = fixture(t, { remove: async () => ({ pending: true, deleted: false, previews: [] }) });
+    store.set("event", { ...settings, enabled: false, maxResources: 1 });
+    const row = store.add(settings.event, "fusion", 0);
+    kitchen.retire(row.id);
+    const result = await kitchen.teardown(row.id, true);
+    assert.equal(result.deleted, false);
+    assert.equal(store.find(row.id).state, "retired");
+    store.set("event", { ...settings, maxResources: 1 });
+    kitchen.replenish();
+    assert.equal(store.list().length, 1);
+});
+
 test("event config requires capacity and explicit Codespace approval", () => {
     const config = { event: "event", station: "station", qrEnabled: false, eventEnd: "2026-12-01T18:00:00Z",
         reserve: { soup: 1 }, maxResources: 2, readinessMinutes: 30, account: "booth", owner: "octobooth", provisionerPath: "/checkout" };
@@ -140,6 +153,7 @@ test("lost worker ownership cannot publish a result or resurrect retired work", 
         create: async (row, settings, save) => save([{ kind: "test" }]),
         ready: async () => new Promise((resolve) => { finish = resolve; }),
     });
+
     kitchen.guard = () => { if (!owns) throw new Error("Lease lost"); };
     const pending = kitchen.tick();
     await new Promise((resolve) => setImmediate(resolve));
@@ -150,4 +164,22 @@ test("lost worker ownership cannot publish a result or resurrect retired work", 
     finish({ ready: true, resources: row.resources });
     await assert.rejects(pending, /Lease lost/);
     assert.equal(store.find(row.id).state, "quarantined");
+});
+
+test("pausing during assignment withholds the environment and preserves a fresh reserve", async (t) => {
+    let finish;
+    const { store, kitchen, settings } = fixture(t);
+    await kitchen.tick();
+    kitchen.adapter.ready = (row) => new Promise((resolve) => { finish = () => resolve({ ready: true, resources: row.resources }); });
+    const pending = kitchen.assign(order(), catalog.dishes);
+    store.set("event", { ...settings, enabled: false });
+    finish();
+    await assert.rejects(pending, /paused.*No environment was handed out/);
+    const row = store.list()[0];
+    assert.equal(row.state, "ready");
+    assert.equal(row.client, null);
+    assert.equal(row.assigned, null);
+    store.set("event", settings);
+    kitchen.adapter.ready = async (item) => ({ ready: true, resources: item.resources });
+    assert.equal((await kitchen.assign(order(), catalog.dishes)).id, row.id);
 });
