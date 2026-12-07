@@ -54,7 +54,8 @@ function renderer({ qrEnabled = false, media, startError, fetchHook } = {}) {
         },
     });
     vm.runInContext(readFileSync(new URL("../ui.js", import.meta.url), "utf8"), context);
-    return { context, get, requests, setMenu: (value) => { menu = { ...menu, ...value }; }, eval: (code) => vm.runInContext(code, context) };
+    return { context, get, requests, html: () => [...elements.values()].map((item) => item.innerHTML).join(""),
+        setMenu: (value) => { menu = { ...menu, ...value }; }, eval: (code) => vm.runInContext(code, context) };
 }
 
 test("QR-disabled mode never requests a camera and opens the guide without allocation", async () => {
@@ -86,11 +87,14 @@ test("one main-menu create starts a visit; dishes attach lazily and revisits do 
     assert.equal(ui.get("create-visit").hidden, true);
     assert.equal(ui.get("visit-intro").hidden, true);
     assert.equal(ui.get("visit").hidden, false);
+    assert.equal(ui.get("finish-visit").hidden, false);
+    assert.doesNotMatch(ui.html(), /Your visit workspace|\/visit|Your work stays/);
     assert.equal(ui.get("menu").querySelectorAll("[data-enter]").length, 5);
     await ui.get("menu-enter-dip").handlers.click();
     assert.equal(ui.eval("state.selection.dish"), "dip");
     assert.equal(ui.eval("state.visit.orders[0].recipe"), "dip-local");
     assert.match(ui.get("order").innerHTML, /Local remediation exercise/);
+    assert.doesNotMatch(ui.html(), /Switch dishes freely|your work stays|Finish visit retires/);
     ui.get("back-menu").handlers.click();
     await ui.get("menu-enter-fusilli").handlers.click();
     ui.get("back-menu").handlers.click();
@@ -103,6 +107,18 @@ test("one main-menu create starts a visit; dishes attach lazily and revisits do 
     await ui.get("finish-visit").handlers.click();
     assert.equal(ui.eval("state.visit"), null);
     assert.equal(ui.eval("state.selection"), null);
+});
+
+test("active guides retain actionable lab folders without a visit-root banner", async () => {
+    const ui = renderer();
+    ui.setMenu({ visit: { id: "private-visit-id", workspace: "/private/visit-root", orders: [
+        { recipe: "sdk", resources: [{ kind: "local", path: "/owned/sdk-starter" }] },
+    ] } });
+    await ui.eval("refresh()");
+    await ui.get("menu-enter-fried-chicken").handlers.click();
+    assert.match(ui.get("order").innerHTML, /Your own starter folder: <code>\/owned\/sdk-starter<\/code>/);
+    assert.doesNotMatch(ui.html(), /private-visit-id|\/private\/visit-root|Your visit workspace|your work stays|Your work stays/);
+    assert.equal(ui.get("finish-visit").hidden, false);
 });
 
 test("menu creation uses the chosen staff variation; reading its guide does not create", async () => {

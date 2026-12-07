@@ -44,8 +44,6 @@ function renderMenu() {
     element("create-visit").hidden = Boolean(state.visit || state.legacyOrder || state.selection);
     element("visit-intro").hidden = element("create-visit").hidden;
     element("visit").hidden = Boolean(state.selection && !state.visit && !state.legacyOrder);
-    element("visit-workspace").hidden = !state.visit;
-    element("visit-workspace").innerHTML = state.visit ? `<p>Your visit workspace: <code>${escape(state.visit.workspace)}</code></p><p>Open any dish. Your work stays here until you finish this visit.</p>` : "";
     element("finish-visit").hidden = !state.visit;
     element("finish-legacy").hidden = !state.legacyOrder;
     for (const id of ["create-visit", "finish-visit", "finish-legacy"]) element(id).disabled = state.starting;
@@ -105,8 +103,7 @@ function renderGuide() {
         ${dish.recipe === "sdk" ? `<details><summary>Read the bundled starter (read-only)</summary><pre><code>${escape(state.sdkSource)}</code></pre></details>` : ""}
         <p>${safeLink(dish.learn, "Keep exploring")}</p>
         ${dish.id === "fusilli" ? "<p>This chat exercise needs no repository or additional environment.</p>" :
-            !order ? `<p>${state.visit ? "Use Open dish on the menu when you want to attach this lab to your visit." : "Create environment on the main menu to start your visit. Reading this guide does not create resources."}</p>` : ""}
-        ${order ? "<p>Switch dishes freely; your work stays in this visit. Finish visit retires all its resources without deleting or reusing them.</p>" : ""}`;
+            !order ? `<p>${state.visit ? "Use Open dish on the menu when you want to attach this lab to your visit." : "Create environment on the main menu to start your visit. Reading this guide does not create resources."}</p>` : ""}`;
     element("back-menu").addEventListener("click", () => {
         if (state.starting) return;
         state.selection = null;

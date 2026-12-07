@@ -70,12 +70,10 @@ h1 em { font-weight: 500; color: var(--red); }
 #visit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; margin: 0 0 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--mint); }
 #visit-intro { flex: 1 1 240px; }
 #visit-intro h2 { font: 700 21px Georgia, serif; margin: 0 0 5px; }
-#visit-intro p, #visit-workspace p { margin: 0; font-size: 12px; line-height: 1.6; }
-#visit-workspace { flex: 1 1 240px; min-width: 0; }
-#visit-workspace p + p { margin-top: 5px; }
+#visit-intro p { margin: 0; font-size: 12px; line-height: 1.6; }
 #create-visit { min-height: 44px; border-color: var(--red); background: var(--red); color: var(--paper); font-size: 13px; white-space: nowrap; }
 #create-visit:hover { background: var(--ink); }
-#visit-workspace code, .resources code { overflow-wrap: anywhere; }
+.resources code { overflow-wrap: anywhere; }
 #notice { border-left: 4px solid var(--red); padding: 18px; margin: 20px 0; background: #fae7da; line-height: 1.5; }
 #finish { margin-top: 24px; background: var(--ink); color: var(--paper); }
 footer { display: flex; justify-content: space-between; gap: 20px; font-size: 10px; line-height: 1.6; padding-top: 28px; padding-bottom: 25px; }
