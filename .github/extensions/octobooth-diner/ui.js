@@ -42,6 +42,8 @@ function renderMenu() {
     element("menu-section").hidden = Boolean(state.selection);
     element("order").hidden = !state.selection;
     element("create-visit").hidden = Boolean(state.visit || state.legacyOrder || state.selection);
+    element("visit-intro").hidden = element("create-visit").hidden;
+    element("visit").hidden = Boolean(state.selection && !state.visit && !state.legacyOrder);
     element("visit-workspace").hidden = !state.visit;
     element("visit-workspace").innerHTML = state.visit ? `<p>Your visit workspace: <code>${escape(state.visit.workspace)}</code></p><p>Open any dish. Your work stays here until you finish this visit.</p>` : "";
     element("finish-visit").hidden = !state.visit;

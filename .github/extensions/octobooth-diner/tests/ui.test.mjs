@@ -71,17 +71,21 @@ test("QR-disabled mode never requests a camera and opens the guide without alloc
     assert.doesNotMatch(ui.get("order").innerHTML, /Open in VS Code|Create a local starter/);
     assert.doesNotMatch(ui.get("order").innerHTML, /id="use-environment"/);
     assert.equal(ui.get("create-visit").hidden, true);
+    assert.equal(ui.get("visit").hidden, true);
 });
 
 test("one main-menu create starts a visit; dishes attach lazily and revisits do not allocate again", async () => {
     const ui = renderer();
     await ui.eval("refresh()");
     assert.equal(ui.get("create-visit").hidden, false);
+    assert.equal(ui.get("visit-intro").hidden, false);
     assert.equal(ui.requests.filter((item) => item.options.method === "POST").length, 0);
     await ui.get("create-visit").handlers.click();
     assert.equal(ui.eval("state.selection"), null);
     assert.equal(ui.eval("state.visit.orders.length"), 0);
     assert.equal(ui.get("create-visit").hidden, true);
+    assert.equal(ui.get("visit-intro").hidden, true);
+    assert.equal(ui.get("visit").hidden, false);
     assert.equal(ui.get("menu").querySelectorAll("[data-enter]").length, 5);
     await ui.get("menu-enter-dip").handlers.click();
     assert.equal(ui.eval("state.selection.dish"), "dip");

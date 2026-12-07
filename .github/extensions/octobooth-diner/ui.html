@@ -17,8 +17,8 @@
   <main>
     <section class="welcome">
       <p class="eyebrow" id="event">WELCOME TO THE BOOTH</p>
-      <h1>A table for<br><em>your next idea.</em></h1>
-      <p class="lede">Five dishes. Plenty to discover.<br>Pull up a chair and make something with Copilot.</p>
+      <h1>A table for <em>your next idea.</em></h1>
+      <p class="lede">One visit. Five dishes. Make something with Copilot.</p>
       <div class="paths" role="group" aria-label="Choose your experience">
         <button id="attendee" aria-pressed="true">I'm here to try it</button>
         <button id="staff" aria-pressed="false">I'm leading a demo</button>
@@ -26,6 +26,10 @@
     </section>
     <div id="notice" role="alert" hidden></div>
     <section id="visit" aria-label="Your visit">
+      <div id="visit-intro">
+        <h2>Start your visit</h2>
+        <p>Create once, then explore any dish.</p>
+      </div>
       <button id="create-visit">Create environment</button>
       <div id="visit-workspace" hidden></div>
       <button id="finish-visit" hidden>Finish visit</button>
@@ -39,7 +43,7 @@
       <p id="camera-notice" role="status"></p>
     </section>
     <section id="menu-section" aria-labelledby="menu-title">
-      <div class="section-title"><h2 id="menu-title">On the menu</h2><span>GOOD CODE. GOOD COMPANY.</span></div>
+      <div class="section-title"><h2 id="menu-title">On the menu</h2><span>Browse first. Pick your next dish.</span></div>
       <div id="menu"></div>
     </section>
     <section id="order" hidden aria-live="polite"></section>
