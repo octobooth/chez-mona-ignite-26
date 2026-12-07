@@ -10,7 +10,7 @@ The worker requires Node.js 22.13 or newer with `node:sqlite`. Use a supported N
 
 ## Explore and practice
 
-Selecting any dish opens its real instructions and learning links, even before a station is configured or while provisioning is paused. Staff variations use the same guides. Browsing and scanning tickets never allocate resources; **Use a prepared environment** is a separate action that remains gated by the station configuration and readiness checks. **Back to the menu** keeps an existing order intact, and **Return to your order** resumes it.
+Selecting any dish opens its real instructions and learning links. Select **Create environment** to create or assign a fresh workspace and show its folder or links in that dish. There is no setup form or second confirmation. Browsing and scanning tickets never allocate resources. **Back to the menu** keeps an existing order intact, and **Return to your order** resumes it.
 
 Fusilli offers **Try it in Copilot** prompts for routing exploration and a bounded coding task. Select **Copy prompt**, paste into the Copilot conversation beside the diner, and send when ready. Clipboard denial selects the visible text for manual copying and reports the error. This works in the native canvas and an authorized browser preview, without an editor, dependency installation, environment allocation, or remote resource creation. Select Fusion in the app's model picker when available; using a different model does not demonstrate Fusion routing. Only actual app-provided routing information is evidence of which models handled a request.
 
@@ -18,7 +18,11 @@ Fried Chicken displays the real bundled Python starter read-only and includes th
 
 ## Event and station configuration
 
-Staff use the native `configure_event` action. Supply the actual event end, account, owner, existing provisioner checkout, per-recipe reserve counts, resource budget, readiness deadline, and QR choice. Configuration is persisted and leaves provisioning paused. The separate `set_kitchen_enabled` action starts actual creation and must only be used after approval for those resources and costs. Pausing prevents new jobs and withholds an assignment still being checked; it does not cancel a running preparation adapter.
+Fried Chicken creates a local SDK starter copy without running it. Artichoke Dip creates a fresh local copy of the fixed [audit-record example](examples/dip/audit-record.mjs) and its [regression test](examples/dip/audit-record.test.mjs). It uses fictional data to practice defensive review; no service is deployed and no live CodeQL or Autofix result is claimed. These local actions work on an unconfigured or paused station without enabling its kitchen or changing its settings. An unconfigured station allows two retained local folders, each retained for eight days after creation. Configured stations keep their existing total budget and event retention. Used work is never reissued.
+
+Remote dishes use only the station's existing enabled configuration and positive reserve target. The button claims an existing ready environment or advances that selected recipe's normal preparation and readiness checks. Missing account, owner, provisioner checkout, capacity, or readiness produces a specific error in the guide; the button does not expand permissions, increase budgets, or enable remote provisioning. Guest requests never receive operator credentials.
+
+For advanced station administration, staff can use the native `configure_event` action. Supply the actual event end, account, owner, existing provisioner checkout, per-recipe reserve counts, resource budget, readiness deadline, and QR choice. This action persists configuration with provisioning paused. The separate `set_kitchen_enabled` action starts actual creation and must only be used after approval for those resources and costs. Pausing prevents new jobs and withholds an assignment still being checked; it does not cancel a running preparation adapter.
 
 ```json
 {
@@ -36,7 +40,7 @@ Staff use the native `configure_event` action. Supply the actual event end, acco
 }
 ```
 
-These are illustrative values, not event policy or approved capacity. `reserve` supports `fusion`, `fusion-blank`, `sdk`, `soup`, `dip`, `dip-agent`, `delivery`, and `delivery-stack`; omitted recipes have no reserve. `dip` consumes two repositories per environment; other recipes consume one repository or local SDK folder. The hard budget counts reserved, assigned, quarantined, and retired resources until deletion. Configure enough headroom for replenishment and retained attendee work. A reserve of one cannot guarantee availability through a burst or a long preparation. Size the reserve from measured arrival rates and preparation latency, and choose a budget explicitly.
+These are illustrative values, not event policy or approved capacity. `reserve` supports `fusion`, `fusion-blank`, `sdk`, `soup`, `dip`, `dip-local`, `dip-agent`, `delivery`, and `delivery-stack`; omitted recipes have no reserve. `dip` consumes two repositories per environment; other recipes consume one repository or local exercise folder. The hard budget counts reserved, assigned, quarantined, and retired resources until deletion. Configure enough headroom for replenishment and retained attendee work. A reserve of one cannot guarantee availability through a burst or a long preparation. Size the reserve from measured arrival rates and preparation latency, and choose a budget explicitly.
 
 Soup creates a Codespace in addition to the issue-to-PR setup. It requires `allowCodespaces: true` and the appropriate account entitlements. The inherited Agentic Workflow is an inspection-only example: its safe outputs target the shared source repository, so the diner disables that workflow in the newly generated repository and never dispatches it unchanged. A live Agentic Workflow exercise requires a separately adapted and validated workflow scoped to the guest repository. Security recipes can consume security and agent entitlements. Nothing automatically expands the budget, installs dependencies, changes accounts, or enables unavailable organization features.
 
@@ -66,7 +70,7 @@ Used environments never become reserves again. **Finish this order** retires the
 
 The cleanup control repository is `octobooth/repo-setup-scripts` for Octobooth and `OWNER/demo-cleanup` for a personal owner. Set `cleanupControlRepo` explicitly for other organizations. The provisioner checkout must include `scripts/event-cleanup.mjs`. The registry must associate exact repository IDs and names with the event, and its designated DevRel/DRI approval must satisfy the upstream post-retention review rules. Missing registry, permissions, or approval retains resources with an actionable result. The diner never registers event scope or grants its own approval.
 
-For a local-only SDK order, authorized teardown deletes only that recorded order's local folder after retention and review. It does not touch the bundled source starter or other orders. No path resets or recycles attendee work. A shorter transient-attendee retention policy requires a separate product decision.
+For a local-only order, authorized teardown deletes only that recorded order's local folder after retention and review. It does not touch the bundled source starter or other orders. No path resets or recycles attendee work. A shorter transient-attendee retention policy requires a separate product decision.
 
 To stop a worker after pausing and waiting for in-flight work, inspect its exact PID in the private `endpoint.json` and terminate that PID. Do not use name-based process killing. Never publish this state directory, endpoint credentials, logs, or attendee work.
 

@@ -5,7 +5,7 @@ if (access) sessionStorage.setItem("diner-access", access);
 if (location.hash) history.replaceState(null, "", "/");
 let client;
 let refreshVersion = 0;
-const state = { dishes: [], path: "attendee", selection: null, order: null, environmentEnabled: false, sdkSource: "", qrEnabled: false, stream: null, generation: 0, starting: false };
+const state = { dishes: [], path: "attendee", selection: null, order: null, sdkSource: "", dipSource: "", qrEnabled: false, stream: null, generation: 0, starting: false };
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const notify = (message) => {
     const notice = element("notice");
@@ -65,7 +65,9 @@ function renderGuide() {
     if (!dish) throw new Error("Choose a dish from the menu.");
     const order = state.order?.recipe === state.selection.recipe ? state.order : null;
     renderMenu();
-    const steps = state.path === "staff" ? [...dish.attendee, ...dish.staff] : dish.attendee;
+    const localPractice = state.selection.recipe === dish.localRecipe;
+    const attendeeSteps = localPractice ? dish.localAttendee : dish.attendee;
+    const steps = state.path === "staff" ? [...attendeeSteps, ...dish.staff] : attendeeSteps;
     const links = (order?.resources || []).map((resource) => {
         if (resource.kind === "local") return `<p>Your own starter folder: <code>${escape(resource.path)}</code></p>`;
         return safeLink(resource.url, resource.repo) +
@@ -80,19 +82,20 @@ function renderGuide() {
         ${order ? `<div class="resources">${links}</div>` : `<p>Explore the instructions below. No environment is attached to this guide.</p>`}
         ${practice ? `<section class="practice"><h3>Try it in Copilot</h3><p>${escape(practice.intro)}</p>
             ${practice.prompts.map((prompt, index) => `<label for="prompt-${index}">${escape(prompt.label)}</label>
-                <textarea id="prompt-${index}" rows="6" readonly>${escape(prompt.text + (practice.includeSource ? `\n\nBundled main.py:\n\`\`\`python\n${state.sdkSource}\n\`\`\`` : ""))}</textarea>
+                <textarea id="prompt-${index}" rows="6" readonly>${escape(prompt.text + (practice.includeSource ? `\n\nBundled main.py:\n\`\`\`python\n${state.sdkSource}\n\`\`\`` : "") + (practice.includeDipSource ? `\n\nFictional audit-record.mjs:\n\`\`\`javascript\n${state.dipSource}\n\`\`\`` : ""))}</textarea>
                 <button data-copy="${index}">Copy prompt</button>`).join("")}
             <p id="copy-status" role="status">Copy a prompt, paste it into Copilot, then send it. Copying does not run anything.</p></section>` : ""}
-        <h3>${dish.recipe === "sdk" ? "Starter walkthrough" : "With a prepared environment"}</h3>
+        <h3>${localPractice ? "Local remediation exercise (no scanner or deployment)" : dish.recipe === "sdk" ? "Starter walkthrough" : "With a prepared environment"}</h3>
         <ol>${steps.map((text) => `<li>${escape(text)}</li>`).join("")}</ol>
+        ${localPractice ? `<details><summary>With existing authorized GitHub findings</summary><ol>${dish.attendee.map((text) => `<li>${escape(text)}</li>`).join("")}</ol></details>` : ""}
         ${dish.recipe === "sdk" ? `<details><summary>Read the bundled starter (read-only)</summary><pre><code>${escape(state.sdkSource)}</code></pre></details>` : ""}
         <p>${safeLink(dish.learn, "Keep exploring")}</p>
         <div class="guide-actions">
           ${order ? '<button id="finish">Finish this order</button>' :
             state.order ? '<p>Finish your open order before starting another environment.</p>' :
-            `<button id="use-environment" ${state.environmentEnabled ? "" : "disabled"}>Use a prepared environment</button>`}
+            '<button id="use-environment">Create environment</button>'}
         </div>
-        ${!order && !state.order && !state.environmentEnabled ? "<p>Prepared environments need booth-host configuration. Reading the guide does not create any resources.</p>" : ""}
+        ${!order && !state.order ? `<p>${dish.recipe === "sdk" || dish.localRecipe ? "Creates a fresh local folder; no installation, external editor, or remote resources." : "Uses this station's configured recipe and budget. Missing prerequisites are reported here."}</p>` : ""}
         ${order ? "<p>Your work stays with this order. Finishing never hands it to another guest or deletes it automatically.</p>" : ""}`;
     element("back-menu").addEventListener("click", () => {
         if (state.starting) return;
@@ -139,7 +142,7 @@ function openDish(id, recipe) {
     if (state.starting) return;
     const dish = state.dishes.find((item) => item.id === id);
     if (!dish) throw new Error("Choose a dish from the menu.");
-    state.selection = { dish: id, recipe: recipe || element(`recipe-${id}`)?.value || dish.recipe };
+    state.selection = { dish: id, recipe: recipe || element(`recipe-${id}`)?.value || dish.localRecipe || dish.recipe };
     stopCamera();
     notify("");
     renderGuide();
@@ -147,7 +150,7 @@ function openDish(id, recipe) {
 }
 function returnToOrder() {
     if (!state.order) return;
-    const dish = state.dishes.find((item) => item.recipe === state.order.recipe || item.variants.some((variant) => variant.recipe === state.order.recipe));
+    const dish = state.dishes.find((item) => item.recipe === state.order.recipe || item.localRecipe === state.order.recipe || item.variants.some((variant) => variant.recipe === state.order.recipe));
     if (!dish) throw new Error("Order does not match the catalog.");
     state.path = state.order.path;
     openDish(dish.id, state.order.recipe);
@@ -159,7 +162,8 @@ async function beginEnvironment() {
     notify("");
     element("order").querySelectorAll("button").forEach((button) => { button.disabled = true; });
     try {
-        state.order = await api("/api/start", { dish: state.selection.dish, path: state.path, recipe: state.selection.recipe, client });
+        state.order = await api("/api/create", { dish: state.selection.dish, path: state.path, recipe: state.selection.recipe, client });
+        state.selection.recipe = state.order.recipe;
     } catch (error) { notify(error.message); }
     finally {
         state.starting = false;
@@ -216,7 +220,8 @@ for (const path of ["attendee", "staff"]) element(path).addEventListener("click"
     state.path = path;
     notify("");
     if (state.selection) {
-        state.selection.recipe = state.dishes.find((dish) => dish.id === state.selection.dish).recipe;
+        const dish = state.dishes.find((dish) => dish.id === state.selection.dish);
+        state.selection.recipe = dish.localRecipe || dish.recipe;
         renderGuide();
     } else renderMenu();
 });
@@ -235,16 +240,15 @@ async function refresh() {
     if (version !== refreshVersion || state.starting) return;
     const first = !state.dishes.length;
     const orderChanged = state.order?.id !== data.order?.id;
-    const availabilityChanged = state.environmentEnabled !== data.environmentEnabled;
     client = data.client;
     state.dishes = data.dishes;
     state.order = data.order;
-    state.environmentEnabled = Boolean(data.environmentEnabled);
     state.sdkSource = data.sdkSource || "";
+    state.dipSource = data.dipSource || "";
     element("event").textContent = data.event;
     setQr(data.qrEnabled);
     if (orderChanged && state.order) returnToOrder();
-    else if (state.selection && (orderChanged || availabilityChanged)) renderGuide();
+    else if (state.selection && orderChanged) renderGuide();
     else if (first || orderChanged) renderMenu();
 }
 refresh().catch((error) => notify(error.message));

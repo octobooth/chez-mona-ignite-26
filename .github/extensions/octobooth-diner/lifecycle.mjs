@@ -46,14 +46,14 @@ export class Kitchen {
             this.store.set("capacityWarning", null);
         });
     }
-    async tick() {
+    async tick(recipe = null) {
         const event = this.store.get("event");
         if (this.busy || !event?.enabled || Date.now() > Date.parse(event.eventEnd)) return;
         this.busy = true;
         try {
             this.replenish();
             const settings = this.store.get("event");
-            const row = this.store.list().filter((r) => r.event === settings.event && ["queued", "validating"].includes(r.state))
+            const row = this.store.list().filter((r) => r.event === settings.event && (!recipe || r.recipe === recipe) && ["queued", "validating"].includes(r.state))
                 .sort((a, b) => (a.checked || 0) - (b.checked || 0))[0];
             if (!row) return;
             try {
@@ -86,17 +86,67 @@ export class Kitchen {
             this.busy = false;
         }
     }
-    async assign({ dish, recipe, path, client }, catalog) {
-        this.guard();
+    selection({ dish, recipe, path, client }, catalog) {
         const item = catalog.find((d) => d.id === dish);
         if (!item || !["attendee", "staff"].includes(path) || !/^[a-zA-Z0-9-]{1,80}$/.test(client || "")) {
             throw new Error("Choose a valid dish, path, and station session.");
         }
         const selected = recipe || item.recipe;
-        if (selected !== item.recipe && (path !== "staff" || !item.variants.some((v) => v.recipe === selected))) {
+        if (selected !== item.recipe && selected !== item.localRecipe && (path !== "staff" || !item.variants.some((v) => v.recipe === selected))) {
             throw new Error("That recipe is not part of this dish and path.");
         }
-        const settings = this.store.get("event");
+        return { item, selected };
+    }
+    async createAndAssign(input, catalog, station) {
+        this.guard();
+        const { item, selected } = this.selection(input, catalog);
+        const recipe = item.id === "dip" ? item.localRecipe : selected;
+        const request = { ...input, recipe };
+        const saved = this.store.get("event");
+        if (this.store.list().some((row) => row.client === input.client && row.state === "assigned")) throw new Error("Finish the current order before starting another.");
+        if (!this.recipes[recipe].local) {
+            if (!saved?.account || !saved.owner || !saved.provisionerPath) throw new Error("This dish needs the station's GitHub account, target owner, and provisioner checkout configured.");
+            if (!saved.enabled) throw new Error("Remote preparation is paused for this station. Its host must enable the existing configuration.");
+            if (!saved.reserve[recipe]) throw new Error("This dish has no configured reserve. The station's host must allocate its resource budget.");
+            if (this.busy) throw new Error("An environment operation is already running. Try again when it finishes.");
+            if (!this.store.list().some((row) => row.event === saved.event && row.recipe === recipe && row.state === "ready" && !row.assigned)) await this.tick(recipe);
+            return this.assign(request, catalog);
+        }
+        if (this.busy) throw new Error("An environment operation is already running. Try again when it finishes.");
+        const settings = { ...(saved || {
+            event: station, eventEnd: new Date(Date.now() + 86400_000).toISOString(), maxResources: 2,
+        }), enabled: true };
+        if (Date.now() > Date.parse(settings.eventEnd)) throw new Error("This station's event has ended. Its host must update the event dates.");
+        this.busy = true;
+        let created;
+        try {
+            if (!this.store.list().some((row) => row.event === settings.event && row.recipe === recipe && row.state === "ready" && !row.assigned)) {
+                const used = this.store.list().filter((row) => row.state !== "deleted")
+                    .reduce((sum, row) => sum + (this.recipes[row.recipe].templates?.length || 1), 0);
+                if (used >= settings.maxResources) throw new Error("Station resource budget reached. Retained work was not deleted or reused; ask the host to review capacity.");
+                created = this.store.add(settings.event, recipe, Date.parse(settings.eventEnd) + 7 * 86400_000);
+                this.store.update(created.id, { state: "creating" });
+                await this.adapter.create(created, settings, (resources) => {
+                    this.guard();
+                    this.store.update(created.id, { resources });
+                });
+                const result = await this.adapter.ready(this.store.find(created.id), settings);
+                this.guard();
+                if (!result.ready) throw new Error(`Local files are not ready: ${result.reason}`);
+                this.store.update(created.id, { state: "ready", resources: result.resources, checked: Date.now() });
+            }
+            return await this.assign(request, catalog, settings);
+        } catch (error) {
+            this.guard();
+            if (created) this.store.update(created.id, { state: "quarantined", error: error.message });
+            this.report(error.message);
+            throw error;
+        } finally { this.busy = false; }
+    }
+    async assign({ dish, recipe, path, client }, catalog, localSettings = null) {
+        this.guard();
+        const { selected } = this.selection({ dish, recipe, path, client }, catalog);
+        const settings = localSettings || this.store.get("event");
         if (!settings?.enabled || Date.now() > Date.parse(settings.eventEnd)) throw new Error("Ask the booth host to open this station before starting a lab.");
         const row = this.store.transaction(() => {
             const rows = this.store.list();
@@ -111,7 +161,7 @@ export class Kitchen {
         try {
             const result = await this.adapter.ready(row, settings);
             this.guard();
-            const currentSettings = this.store.get("event");
+            const currentSettings = localSettings || this.store.get("event");
             if (!currentSettings?.enabled || Date.now() > Date.parse(currentSettings.eventEnd)) {
                 this.store.update(row.id, { state: "ready", client: null });
                 throw Object.assign(new Error("The booth host paused this station or the event ended before assignment. No environment was handed out."), { code: "ASSIGNMENT_PAUSED" });

@@ -106,7 +106,7 @@ export class Provisioner {
         if (recipe.local) {
             const path = join(workspace, "starter");
             save([{ kind: "local", path }]);
-            cpSync(join(root, "copilot-sdk"), path, {
+            cpSync(recipe.example ? join(root, ".github/extensions/octobooth-diner/examples", recipe.example) : join(root, "copilot-sdk"), path, {
                 recursive: true,
                 filter: (source) => ![".venv", ".git", "__pycache__", "uv.lock"].includes(source.split(sep).at(-1)),
             });
@@ -170,8 +170,9 @@ export class Provisioner {
         if (resources.some((r) => r.kind === "remote")) await this.identity(settings);
         for (const resource of resources) {
             if (resource.kind === "local") {
-                if (!existsSync(join(resource.path, "main.py")) || !existsSync(join(resource.path, "pyproject.toml"))) {
-                    return { ready: false, reason: "SDK starter files are missing." };
+                const required = this.recipes[row.recipe]?.example ? ["audit-record.mjs", "audit-record.test.mjs"] : ["main.py", "pyproject.toml"];
+                if (required.some((file) => !existsSync(join(resource.path, file)))) {
+                    return { ready: false, reason: "Local exercise files are missing." };
                 }
                 resource.digest = directoryDigest(resource.path);
                 continue;

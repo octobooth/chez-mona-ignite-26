@@ -29,7 +29,7 @@ function renderer({ qrEnabled = false, media, startError, clipboard, fetchHook }
             requests.push({ path, options });
             const overridden = fetchHook?.(path, options, structuredClone(menu));
             if (overridden) return overridden;
-            if (startError && path.startsWith("/api/start")) return { ok: false, json: async () => ({ error: startError }) };
+            if (startError && path.startsWith("/api/create")) return { ok: false, json: async () => ({ error: startError }) };
             return { ok: true, json: async () => path === "/api/menu" ? menu : {
                 id: "order", recipe: "sdk", path: "attendee", resources: [],
             } };
@@ -45,13 +45,28 @@ test("QR-disabled mode never requests a camera and opens the guide without alloc
     await ui.eval("startCamera()");
     assert.equal(ui.get("scan").hidden, true);
     ui.eval("openDish('fried-chicken')");
-    assert.equal(ui.requests.filter((r) => r.path.startsWith("/api/start")).length, 0);
+    assert.equal(ui.requests.filter((r) => r.path.startsWith("/api/create")).length, 0);
     assert.match(ui.get("order").innerHTML, /LAB GUIDE/);
     assert.match(ui.get("order").innerHTML, /No environment is attached/);
     assert.match(ui.get("order").innerHTML, /define_tool/);
     assert.match(ui.get("order").innerHTML, /Try it in Copilot/);
     assert.doesNotMatch(ui.get("order").innerHTML, /Open in VS Code|Create a local starter/);
-    assert.match(ui.get("order").innerHTML, /id="use-environment" disabled/);
+    assert.match(ui.get("order").innerHTML, /id="use-environment">Create environment/);
+});
+
+test("one Create environment click attaches the local defensive exercise without an approval flow", async () => {
+    const ui = renderer({ fetchHook: (path) => path === "/api/create" ? {
+        ok: true, json: async () => ({ id: "local", recipe: "dip-local", path: "attendee", resources: [{ kind: "local", path: "/test/exercise" }] }),
+    } : undefined });
+    await ui.eval("refresh()");
+    ui.eval("openDish('dip')");
+    assert.match(ui.get("order").innerHTML, /Create environment/);
+    await ui.get("use-environment").handlers.click();
+    assert.equal(ui.eval("state.selection.dish"), "dip");
+    assert.equal(ui.eval("state.order.id"), "local");
+    assert.match(ui.get("order").innerHTML, /\/test\/exercise/);
+    assert.match(ui.get("order").innerHTML, /Local remediation exercise/);
+    assert.deepEqual(ui.requests.filter((item) => item.options.method === "POST").map((item) => item.path), ["/api/create"]);
 });
 
 test("late menu polling cannot erase a started order or resurrect a finished order", async () => {
@@ -88,7 +103,7 @@ test("environment creation is a separate explicit action, with errors kept visib
     await ui.eval("refresh()");
     ui.eval("openDish('fried-chicken')");
     await ui.eval("beginEnvironment()");
-    const starts = ui.requests.filter((r) => r.path === "/api/start");
+    const starts = ui.requests.filter((r) => r.path === "/api/create");
     assert.equal(starts.length, 1);
     assert.equal(JSON.parse(starts[0].options.body).dish, "fried-chicken");
     assert.match(ui.get("order").innerHTML, /YOUR ORDER/);
@@ -115,7 +130,9 @@ test("all five guides and staff variations remain browsable while paused and sur
             assert.equal(ui.get("order").innerHTML, markup);
             if (path === "staff") {
                 for (const variant of dish.variants) {
-                    ui.eval(`openDish('${dish.id}', '${variant.recipe}')`);
+                    ui.get(`recipe-${dish.id}`).value = variant.recipe;
+                    ui.eval(`openDish('${dish.id}')`);
+                    assert.equal(ui.eval("state.selection.recipe"), variant.recipe);
                     assert.ok(ui.get("order").innerHTML.includes(variant.label.replaceAll("&", "&amp;")));
                 }
             }
@@ -130,7 +147,7 @@ test("browsing another guide does not discard an active local order", async () =
     await ui.eval("refresh()");
     ui.eval("openDish('fried-chicken')");
     await ui.eval("beginEnvironment()");
-    assert.equal(ui.requests.filter((r) => r.path === "/api/start").length, 1);
+    assert.equal(ui.requests.filter((r) => r.path === "/api/create").length, 1);
     ui.eval("openDish('fusilli')");
     assert.match(ui.get("order").innerHTML, /Finish your open order/);
     assert.equal(ui.eval("state.order.id"), "order");

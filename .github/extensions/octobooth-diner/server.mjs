@@ -78,6 +78,7 @@ export async function startStation(dir, station, { adapter, polling = true } = {
                     qrEnabled: settings?.qrEnabled ?? false, configured: Boolean(settings),
                     environmentEnabled: Boolean(settings?.enabled && Date.now() <= Date.parse(settings.eventEnd)),
                     sdkSource: readFileSync(join(root, "copilot-sdk/main.py"), "utf8"),
+                    dipSource: readFileSync(join(here, "examples/dip/audit-record.mjs"), "utf8"),
                     client: stationClient, order: publicOrder(order),
                 });
             }
@@ -93,6 +94,9 @@ export async function startStation(dir, station, { adapter, polling = true } = {
                 if (raw.length > 32_768) return send(res, 413, { error: "Request too large." });
             }
             const body = JSON.parse(raw);
+            if (url.pathname === "/api/create") {
+                return send(res, 200, publicOrder(await kitchen.createAndAssign({ ...body, client: stationClient }, catalog.dishes, station)));
+            }
             if (url.pathname === "/api/start") {
                 return send(res, 200, publicOrder(await kitchen.assign({ ...body, client: stationClient }, catalog.dishes)));
             }

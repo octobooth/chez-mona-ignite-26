@@ -74,6 +74,20 @@
       "tag": "Review, spot, fix, and taste again",
       "description": "Code Review, CodeQL, Autofix, and AI-powered security remediation.",
       "recipe": "dip",
+      "localRecipe": "dip-local",
+      "practice": {
+        "intro": "Create a local defensive exercise, or review this small fixed example in Copilot. It has no service, credentials, deployment, or exploit steps. This practices review and data minimization; it is not a real CodeQL, Autofix, or AI scan result.",
+        "includeDipSource": true,
+        "prompts": [
+          {"label": "Review the local audit record", "text": "Explain how this fixed fictional diner audit-record function minimizes data: it retains the ticket and menu item but excludes free-text notes. Review the regression test I can run with Node and suggest one small defensive improvement. Explain how code review, CodeQL, and Autofix differ; do not claim any scanner ran. Stay in chat unless I explicitly ask you to edit my assigned local exercise. Do not install anything, create remote resources, deploy a target, or reproduce an exploit."}
+        ]
+      },
+      "localAttendee": [
+        "Inspect audit-record.mjs in your assigned local exercise. It contains only fictional diner data.",
+        "Ask Copilot why the fixed function retains the ticket and menu item but excludes free-text notes. Review a small proposed defensive improvement.",
+        "Run node --test audit-record.test.mjs in that exercise folder. It checks the fixed behavior; no dependencies or server are needed.",
+        "Compare this local review-and-fix exercise with the prepared GitHub CodeQL and Autofix workflow described below. No remote scanner has run here."
+      ],
       "attendee": [
         "Open the prepared Code Review repository. Read Copilot's review on a feature PR and explain one suggested change.",
         "In the security repository, compare the TypeScript CodeQL findings with the PHP AI scanning findings.",
@@ -111,6 +125,7 @@
     "sdk": {"local": true},
     "soup": {"templates": ["tailspin-toys"]},
     "dip": {"templates": ["octocart", "security-octo-supply-v4"]},
+    "dip-local": {"local": true, "example": "dip"},
     "dip-agent": {"templates": ["ai-security"]},
     "delivery": {"templates": ["booth-bingo"], "deliveryBasics": true},
     "delivery-stack": {"templates": ["booth-bingo"]}
