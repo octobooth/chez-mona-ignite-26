@@ -4,71 +4,20 @@
   "canvases": [{
     "id": "octobooth-diner",
     "displayName": "Octobooth diner",
-    "description": "Five diner dishes for hands-on labs and staff-led demos. Station pools require explicit staff configuration and authorization.",
+    "description": "The original Chez Mona launcher, with four labs and optional ticket scanning.",
     "inputSchema": {
       "type": "object",
-      "properties": {"station": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}$", "description": "Stable station identifier; defaults to preview (no provisioning)."}},
+      "properties": {
+        "station": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}$"},
+        "role": {"type": "string", "enum": ["station", "fridge"]},
+        "python": {"type": "string", "minLength": 1, "description": "Existing Python interpreter with the launcher dependencies installed."}
+      },
       "additionalProperties": false
     },
-    "actions": [
-      {
-        "name": "configure_event",
-        "description": "Persist event/station settings; provisioning remains paused. Do not invent capacity, account, event dates, or cost approval.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "event": {"type": "string"},
-            "station": {"type": "string"},
-            "account": {"type": "string", "description": "Exact authenticated booth account. No account fallback."},
-            "owner": {"type": "string", "description": "Explicit owner for generated repositories."},
-            "provisionerPath": {"type": "string", "description": "Existing checkout of octobooth/repo-setup-scripts."},
-            "cleanupControlRepo": {"type": "string", "description": "Reviewed event registry; defaults to octobooth/repo-setup-scripts for Octobooth or OWNER/demo-cleanup for personal owners. Required for other organizations."},
-            "eventEnd": {"type": "string", "description": "ISO 8601 event end; resources retained for seven more days and explicit review."},
-            "qrEnabled": {"type": "boolean"},
-            "allowCodespaces": {"type": "boolean"},
-            "maxResources": {"type": "integer", "minimum": 1, "description": "Hard ceiling including retained resources; dip uses two repositories."},
-            "readinessMinutes": {"type": "integer", "minimum": 1},
-            "reserve": {
-              "type": "object",
-              "description": "Explicit warm reserve per recipe. Choose based on arrival rate and provisioning time; no availability guarantee.",
-              "properties": {
-                "fusion": {"type": "integer", "minimum": 0},
-                "fusion-blank": {"type": "integer", "minimum": 0},
-                "sdk": {"type": "integer", "minimum": 0},
-                "soup": {"type": "integer", "minimum": 0},
-                "dip": {"type": "integer", "minimum": 0},
-                "dip-agent": {"type": "integer", "minimum": 0},
-                "delivery": {"type": "integer", "minimum": 0},
-                "delivery-stack": {"type": "integer", "minimum": 0}
-              },
-              "additionalProperties": false
-            }
-          },
-          "required": ["event", "station", "eventEnd", "qrEnabled", "maxResources", "readinessMinutes", "reserve"],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_qr_experience",
-        "description": "Staff-only event QR toggle. Disabled means direct dish selection, no camera or scan requirement.",
-        "inputSchema": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"], "additionalProperties": false}
-      },
-      {
-        "name": "set_kitchen_enabled",
-        "description": "Start or pause actual reserve provisioning. Enabling creates repositories and may incur costs; use only after explicit approval. Pausing does not cancel in-flight preparation.",
-        "inputSchema": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"], "additionalProperties": false}
-      },
-      {"name": "operator_status", "description": "Read internal ownership, readiness evidence and actionable errors. These are deliberately absent from the attendee diner UI."},
-      {
-        "name": "retire_order",
-        "description": "Permanently remove this exact order from circulation. Never recycle attendee work.",
-        "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}
-      },
-      {
-        "name": "teardown_order",
-        "description": "After retention and explicit review, preview exact remote resources for the established reviewed cleanup workflow (no remote deletion or dispatch), or delete an owned local-only order with separate authorization. Never run broad cleanup.",
-        "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "reviewed": {"type": "boolean"}}, "required": ["id", "reviewed"], "additionalProperties": false}
-      }
-    ]
+    "actions": [{
+      "name": "set_qr_experience",
+      "description": "Enable or disable optional ticket scanning for this canvas station. Direct selection remains available.",
+      "inputSchema": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"], "additionalProperties": false}
+    }]
   }]
 }

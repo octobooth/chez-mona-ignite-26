@@ -160,7 +160,7 @@
           "action": {
             "type": "open_url",
             "label": "Open trigger",
-            "url": "https://github.com/github-samples/tailspin-toys/blob/5cea2126c68a80d29f771ef14eb9e8cac0c91f65/.github/workflows/weekly-workshop-triage.md?plain=1#L1-L13"
+            "url": "https://github.com/octobooth/chez-mona-ignite-26/blob/821a2c158c7e5a4d80e45b150ef2c75a3682acb4/launcher/content/examples/weekly-workshop-triage.md?plain=1#L1-L13"
           }
         },
         {
@@ -173,7 +173,7 @@
           "action": {
             "type": "open_url",
             "label": "Open guardrails",
-            "url": "https://github.com/github-samples/tailspin-toys/blob/5cea2126c68a80d29f771ef14eb9e8cac0c91f65/.github/workflows/weekly-workshop-triage.md?plain=1#L15-L45"
+            "url": "https://github.com/octobooth/chez-mona-ignite-26/blob/821a2c158c7e5a4d80e45b150ef2c75a3682acb4/launcher/content/examples/weekly-workshop-triage.md?plain=1#L15-L45"
           }
         },
         {
@@ -182,7 +182,7 @@
           "action": {
             "type": "open_url",
             "label": "Open instructions",
-            "url": "https://github.com/github-samples/tailspin-toys/blob/5cea2126c68a80d29f771ef14eb9e8cac0c91f65/.github/workflows/weekly-workshop-triage.md?plain=1#L47-L146"
+            "url": "https://github.com/octobooth/chez-mona-ignite-26/blob/821a2c158c7e5a4d80e45b150ef2c75a3682acb4/launcher/content/examples/weekly-workshop-triage.md?plain=1#L47-L146"
           }
         },
         {
@@ -191,7 +191,7 @@
           "action": {
             "type": "open_url",
             "label": "Open rule",
-            "url": "https://github.com/github-samples/tailspin-toys/blob/5cea2126c68a80d29f771ef14eb9e8cac0c91f65/.github/workflows/weekly-workshop-triage.md?plain=1#L79-L80"
+            "url": "https://github.com/octobooth/chez-mona-ignite-26/blob/821a2c158c7e5a4d80e45b150ef2c75a3682acb4/launcher/content/examples/weekly-workshop-triage.md?plain=1#L79-L80"
           }
         }
       ],

@@ -125,7 +125,7 @@ on("idle-keep", () => idle.dismiss());
   window.addEventListener(type, () => idle.reset(), { passive: true })
 );
 
-// Ends whatever the guest started and goes back to Scan. Repeated taps while
+// Ends whatever the guest started and goes back to the entry screen. Repeated taps while
 // cleanup is running (it can take a few seconds for VS Code) share one request.
 let ending = null;
 function endLab() {
@@ -137,7 +137,9 @@ function endLab() {
         console.warn("Cleanup failed:", error);
       }
       ending = null;
-      renderScan();
+      state.dish = null;
+      if (state.station.canvas) renderMenu();
+      else renderScan();
     })();
   }
   return ending;
@@ -224,6 +226,7 @@ const scanner = {
 };
 
 function renderScan() {
+  if (!qrEnabled()) return renderMenu();
   scanner.stop();
   state.dish = null;
   // Keep the last ticket from restarting a lab right after "Next guest".
@@ -260,9 +263,9 @@ function renderMenu() {
             <span class="menu-learn">${fmt(d.pitch)}</span>
           </button>`).join("")}
       </div>
-      <div class="row">
+      ${qrEnabled() ? `<div class="row">
         <button id="back-to-scan">Scan a ticket instead</button>
-      </div>
+      </div>` : ""}
     </section>`);
   app.querySelectorAll(".menu-item").forEach((b) =>
     b.addEventListener("click", () => renderIntro(b.dataset.dish))
@@ -335,7 +338,7 @@ async function startLabOnce() {
         <pre class="detail">${escapeHtml(error.message)}</pre>
         <div class="row" style="justify-content:center">
           <button class="primary" id="retry">Try again</button>
-          <button id="back">Back to scan</button>
+          <button id="back">${state.station.canvas ? "Back to menu" : "Back to scan"}</button>
         </div>
       </section>`);
     on("retry", startLab);
@@ -611,11 +614,30 @@ window.addEventListener("keydown", (event) => {
 
 // ---------- boot ----------
 
+function qrEnabled() {
+  return !state.station.canvas || state.station.qr_enabled === true;
+}
+
+async function refreshCanvasQr() {
+  try {
+    const data = await api("/api/labs");
+    if (state.station.qr_enabled === data.station.qr_enabled) return;
+    state.station.qr_enabled = data.station.qr_enabled;
+    if (state.screen === "menu" || state.screen === "scan" && !qrEnabled()) renderMenu();
+  } catch (error) {
+    console.warn("Could not refresh the canvas QR setting:", error);
+  }
+}
+
 (async () => {
   try {
     const data = await api("/api/labs");
     data.dishes.forEach((d) => (state.dishes[d.id] = d));
     state.station = data.station;
+    if (state.station.canvas) {
+      document.getElementById("staff-scan").textContent = "Back to menu";
+      setInterval(refreshCanvasQr, 2000);
+    }
     await endLab();
   } catch (error) {
     app.innerHTML = `<h2 class="status-error">The launcher could not load</h2><pre class="detail">${escapeHtml(error.message)}</pre>`;
